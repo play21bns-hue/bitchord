@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.tuner.PitchReading
 import com.music.bitchord.ui.player.TunerScreenState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,7 +54,7 @@ class TunerController(
         AppSettings.metronomeBeatsPerBar,
         metronome.running,
         metronome.currentBeat,
-    ) { pitch, listening, error, granted, deniedForever, bpm, beats, running, beat ->
+    ) { pitch: PitchReading?, listening: Boolean, error: TunerMicCapture.MicError?, granted: Boolean, deniedForever: Boolean, bpm: Int, beats: Int, running: Boolean, beat: Int ->
         TunerScreenState(
             pitch = pitch,
             listening = listening,
