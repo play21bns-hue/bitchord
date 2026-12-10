@@ -54,7 +54,19 @@ class TunerController(
         AppSettings.metronomeBeatsPerBar,
         metronome.running,
         metronome.currentBeat,
-    ) { pitch: PitchReading?, listening: Boolean, error: TunerMicCapture.MicError?, granted: Boolean, deniedForever: Boolean, bpm: Int, beats: Int, running: Boolean, beat: Int ->
+    ) { values ->
+        // The 9-flow typed combine overload does not resolve here, so this
+        // takes the vararg form (one Array<Any?>) and reads the flows back
+        // in the order they were passed above.
+        val pitch = values[0] as PitchReading?
+        val listening = values[1] as Boolean
+        val error = values[2] as TunerMicCapture.MicError?
+        val granted = values[3] as Boolean
+        val deniedForever = values[4] as Boolean
+        val bpm = values[5] as Int
+        val beats = values[6] as Int
+        val running = values[7] as Boolean
+        val beat = values[8] as Int
         TunerScreenState(
             pitch = pitch,
             listening = listening,
