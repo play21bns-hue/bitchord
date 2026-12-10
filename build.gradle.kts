@@ -1,7 +1,8 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 // (The old R8 8.13.23 override lived here for AGP 8.10.1; AGP 9.1.1 bundles a
 // newer R8 past 8.11.32, so the override is removed — keeping it pinned the
-// old dexer against the new AGP and broke debug dexing.)/*
+// old dexer against the new AGP and broke debug dexing.)
+/*
  * The version of the phone app and of the watch app that ships inside it, in
  * one place. The watch has to move with the phone: it is installed and updated
  * from the phone's own APK (see app/build.gradle.kts), and Android refuses an
