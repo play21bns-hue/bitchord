@@ -99,8 +99,12 @@ fun MeshGradientBackground(
      * How far the blobs are smeared. The default is sized for a full screen;
      * a small surface needs proportionally less, or the four colours blend into
      * one wash before they reach its edges.
+     *
+     * 32dp, not 64dp: the full-screen blur at 64dp dropped frames on
+     * mid-range phones (Redmi Note 13, Adreno 610), and the radial falloff
+     * already reads soft, so the look survives the smaller radius.
      */
-    blurRadius: Dp = 64.dp,
+    blurRadius: Dp = 32.dp,
     /**
      * Off for a surface that should read as a still image: colours snap
      * straight to target instead of crossfading, and the blobs never drift
@@ -131,7 +135,7 @@ fun MeshGradientBackground(
 @Composable
 internal fun MeshGradientBackground(
     palette: MeshPalette, modifier: Modifier, trackKey: Any?, driftMillis: Int = 8_000,
-    continuous: Boolean = false, blurRadius: Dp = 64.dp, animated: Boolean = true,
+    continuous: Boolean = false, blurRadius: Dp = 32.dp, animated: Boolean = true,
     colorFadeMillis: Int = 1400, paused: Boolean = false, mix: AutoMixAmbientMix?,
     snapKey: Any?, settled: Boolean, currentIsOutgoing: Boolean,
     directStill: Boolean = false,
