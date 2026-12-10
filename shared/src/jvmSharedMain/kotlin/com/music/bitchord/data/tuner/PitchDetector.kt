@@ -63,8 +63,8 @@ object PitchDetector {
         val rms = rms(samples)
         if (rms < MIN_RMS) return null
 
-        val minLag = (sampleRateHz / MAX_FREQUENCY_HZ).coerceAtLeast(1)
-        val maxLag = (sampleRateHz / MIN_FREQUENCY_HZ).coerceAtMost(samples.size / 2)
+        val minLag = (sampleRateHz / MAX_FREQUENCY_HZ).toInt().coerceAtLeast(1)
+        val maxLag = (sampleRateHz / MIN_FREQUENCY_HZ).toInt().coerceAtMost(samples.size / 2)
         if (maxLag <= minLag) return null
 
         val autocorr = autocorrelation(samples, maxLag)

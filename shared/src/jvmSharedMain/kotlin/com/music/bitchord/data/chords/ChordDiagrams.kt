@@ -451,12 +451,12 @@ fun findChordDiagram(chordName: String): ChordFingering? {
     val main = compact.substringBefore("/")
     val rootMatch = CHORD_NAME.matchEntire(main) ?: return null
     val (letter, accidental, suffix) = rootMatch.destructured
-    val rootPc = notePc(letter.uppercaseChar(), accidental.singleOrNull()) ?: return null
+    val rootPc = notePc(letter.first().uppercaseChar(), accidental.singleOrNull()) ?: return null
     val quality = parseQuality(suffix) ?: return null
     val bassPc = if (compact.contains("/")) {
         val bassMatch = BASS_NOTE.matchEntire(compact.substringAfter("/")) ?: return null
         val (bassLetter, bassAccidental) = bassMatch.destructured
-        notePc(bassLetter.uppercaseChar(), bassAccidental.singleOrNull()) ?: return null
+        notePc(bassLetter.first().uppercaseChar(), bassAccidental.singleOrNull()) ?: return null
     } else {
         null
     }
