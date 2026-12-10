@@ -227,7 +227,7 @@ internal fun MeshGradientBackground(
             if (!changed) {
                 for (index in 0 until 4) {
                     val slot = if (directStill) tuned[index] else animatedColors[index].value
-                    if (stored.slots.getOrNull(index) != slot) { changed = true; break }
+                    if (stored?.slots?.getOrNull(index) != slot) { changed = true; break }
                 }
             }
             if (changed) {

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.animateScrollToItem
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,7 +103,7 @@ internal fun LyricsChordsPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, top = 2.dp, bottom = 4.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
             // Start, not Center: a centred row wider than the screen
             // scrolls its first tab out of reach.
             horizontalArrangement = Arrangement.Start,
@@ -271,10 +270,11 @@ internal fun TonePanel(
                     ToneChainRow(label = node.first, name = node.second, setting = node.third)
                 }
             }
-            if (recipe.note != null) {
+            val note = recipe.note
+            if (note != null) {
                 item {
                     Text(
-                        text = recipe.note,
+                        text = note,
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.8f),
                         modifier = Modifier.padding(top = 16.dp),
