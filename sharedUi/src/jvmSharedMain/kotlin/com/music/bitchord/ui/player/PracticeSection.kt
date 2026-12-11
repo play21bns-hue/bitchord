@@ -77,6 +77,8 @@ internal object PracticeStrings {
     const val loopOn = "Repitiendo"
     const val scalesTitle = "Escalas"
     const val scalesHint = "Las notas para improvisar sobre esta canción."
+    const val scalesKeyPrefix = "Tono de la canción: "
+    const val scalesKeyUnknown = "Tono no detectado: elige la tónica y la escala a mano."
     const val scalesRoot = "Tónica"
     const val scalesType = "Escala"
     const val scalePentMajor = "Pentatónica mayor"
@@ -216,8 +218,20 @@ internal fun PracticeSection(
             (line as? SheetLine.ChordsAndLyric)?.chords?.firstOrNull()?.chord
         }
     }
-    val (initialRoot, initialScale) = remember(firstChord) {
-        keyFromFirstChord(firstChord)?.let { it.first to it.second }
+    // The song's key from the whole progression, not the first chord: a
+    // song can open on a chord that is not its tonic, and the diagram
+    // would then teach the wrong notes. Falls back to the first chord,
+    // then to C pentatonic minor, when the sheet has no usable chord.
+    val detectedKey = remember(sheet) {
+        val allChords = sheet?.lines?.flatMap { line ->
+            (line as? SheetLine.ChordsAndLyric)?.chords?.map { it.chord } ?: emptyList()
+        } ?: emptyList()
+        detectSongKey(allChords)
+    }
+    val (initialRoot, initialScale) = remember(detectedKey, firstChord) {
+        detectedKey?.let {
+            it.tonicPc to if (it.isMinor) ScaleType.PENTATONIC_MINOR else ScaleType.PENTATONIC_MAJOR
+        } ?: keyFromFirstChord(firstChord)?.let { it.first to it.second }
             ?: (0 to ScaleType.PENTATONIC_MINOR)
     }
     val offlineSaved = remember(sheetState, trackKey) {
@@ -357,7 +371,7 @@ internal fun PracticeSection(
             onSeekToMs = onSeekToMs,
         )
 
-        // Scales for soloing over this song.
+        // Scales for soloing over this song, in the song's own key.
         item {
             Spacer(Modifier.height(20.dp))
             PracticeSubheading(PracticeStrings.scalesTitle)
@@ -365,12 +379,24 @@ internal fun PracticeSection(
                 text = PracticeStrings.scalesHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            Text(
+                text = if (detectedKey != null) {
+                    PracticeStrings.scalesKeyPrefix +
+                        keyNameEs(detectedKey.tonicPc, detectedKey.isMinor)
+                } else {
+                    PracticeStrings.scalesKeyUnknown
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.8f),
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             ScaleDiagrams(
                 initialRootPc = initialRoot,
                 initialScale = initialScale,
                 modifier = Modifier.fillMaxWidth(),
+                resetKey = trackKey,
             )
         }
 
