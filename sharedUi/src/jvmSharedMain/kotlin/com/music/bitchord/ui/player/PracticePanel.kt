@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -21,9 +20,6 @@ import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.chords.PracticeRate
 import com.music.bitchord.data.chords.PracticeSection
 import com.music.bitchord.data.chords.PracticeState
-import com.music.bitchord.data.chords.SetlistSong
-import com.music.bitchord.sharedui.resources.*
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * Practice mode: pick one section of the song, slow it down, repeat it.
@@ -36,30 +32,26 @@ import org.jetbrains.compose.resources.stringResource
  * the loop jumps the playhead back through [onSeekToMs].
  *
  * These are list items, not a panel of their own: the practice section
- * hosts them as its first block, above the scales, the recorder, the
- * next-chord preview and the rest, so there is exactly one place to
- * practise. The state and the two loops (speed, repeat) live in the
- * hosting section; this only draws.
+ * hosts them as one block, between the chord sequence and the scales,
+ * so there is exactly one place to practise. The state and the two
+ * loops (speed, repeat) live in the hosting section; this only draws.
+ * The setlists live in their own block further down, not here.
  */
 internal fun LazyListScope.practiceModeItems(
     sections: List<PracticeSection>,
     state: PracticeState,
     onStateChange: (PracticeState) -> Unit,
     onSeekToMs: ((Long) -> Unit)?,
-    setlistHost: SetlistHost?,
-    trackKey: String,
-    title: String,
-    artist: String,
 ) {
     item {
         Text(
-            text = stringResource(Res.string.practice_title),
+            text = PracticeStrings.modeTitle,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
             modifier = Modifier.padding(bottom = 4.dp),
         )
         Text(
-            text = stringResource(Res.string.practice_hint),
+            text = PracticeStrings.modeHint,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.6f),
             modifier = Modifier.padding(bottom = 12.dp),
@@ -68,12 +60,12 @@ internal fun LazyListScope.practiceModeItems(
     if (sections.isEmpty()) {
         item {
             Text(
-                text = stringResource(Res.string.practice_no_sections),
+                text = PracticeStrings.modeNoSections,
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White.copy(alpha = 0.85f),
             )
             Text(
-                text = stringResource(Res.string.practice_no_sections_hint),
+                text = PracticeStrings.modeNoSectionsHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.55f),
                 modifier = Modifier.padding(top = 4.dp),
@@ -127,7 +119,7 @@ internal fun LazyListScope.practiceModeItems(
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = stringResource(Res.string.practice_speed),
+                            text = PracticeStrings.speedLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.6f),
                         )
@@ -145,17 +137,15 @@ internal fun LazyListScope.practiceModeItems(
                         }
                     }
                     Text(
-                        text = stringResource(Res.string.practice_speed_pitch),
+                        text = PracticeStrings.speedPitch,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.5f),
                         modifier = Modifier.padding(top = 2.dp),
                     )
                     TextButton(onClick = { onStateChange(state.copy(loop = !state.loop)) }) {
                         Text(
-                            stringResource(
-                                if (state.loop) Res.string.practice_loop_on
-                                else Res.string.practice_loop,
-                            ),
+                            if (state.loop) PracticeStrings.loopOn
+                            else PracticeStrings.loopLabel,
                             color = if (state.loop) MaterialTheme.colorScheme.primary
                             else Color.White.copy(alpha = 0.85f),
                             fontWeight = if (state.loop) FontWeight.Bold else FontWeight.Normal,
@@ -163,15 +153,6 @@ internal fun LazyListScope.practiceModeItems(
                     }
                 }
             }
-        }
-    }
-    if (setlistHost != null) {
-        item {
-            Spacer(Modifier.height(20.dp))
-            SetlistsPanel(
-                host = setlistHost,
-                currentSong = SetlistSong(videoId = trackKey, title = title, artist = artist),
-            )
         }
     }
 }

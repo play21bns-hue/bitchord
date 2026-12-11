@@ -933,6 +933,10 @@ fun NowPlayingScreen(
     practiceOpen: Boolean = false,
     /** The host opens or closes the practice section sheet. */
     onPracticeOpenChange: (Boolean) -> Unit = {},
+    /** The practice section's tuner entry: the host opens the tuner sheet. */
+    onOpenTuner: (() -> Unit)? = null,
+    /** The practice section's metronome entry: the host opens the tuner sheet on its metronome tab. */
+    onOpenMetronome: (() -> Unit)? = null,
     /** The microphone for the practice section's singer and recorder; null hides them. */
     practiceMicHost: PracticeMicHost? = null,
     onToggleShuffle: () -> Unit,
@@ -2036,6 +2040,8 @@ fun NowPlayingScreen(
                     onPracticeRate = onPracticeRateChange,
                     setlistHost = setlistHost,
                     micHost = practiceMicHost,
+                    onOpenTuner = onOpenTuner,
+                    onOpenMetronome = onOpenMetronome,
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
                 )
             }

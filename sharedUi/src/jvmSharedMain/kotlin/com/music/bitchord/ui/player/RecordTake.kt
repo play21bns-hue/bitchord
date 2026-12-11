@@ -25,8 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.music.bitchord.sharedui.resources.*
-import org.jetbrains.compose.resources.stringResource
 import java.io.File
 
 /** The take, kept in the app's cache: one file, overwritten by the next take. */
@@ -91,20 +89,20 @@ internal fun RecordTake(
 
     Column(modifier = modifier) {
         Text(
-            text = stringResource(Res.string.practice_record_hint),
+            text = PracticeStrings.recordHint,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.6f),
             modifier = Modifier.padding(bottom = 8.dp),
         )
         if (!micGranted && micHost != null) {
             Text(
-                text = stringResource(Res.string.practice_record_mic_needed),
+                text = PracticeStrings.micNeeded,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.padding(bottom = 4.dp),
             )
             TextButton(onClick = { micHost.requestMicPermission() }) {
-                Text(stringResource(Res.string.practice_record_allow_mic))
+                Text(PracticeStrings.micAllow)
             }
             return@Column
         }
@@ -144,10 +142,8 @@ internal fun RecordTake(
                 },
             ) {
                 Text(
-                    stringResource(
-                        if (isRecording) Res.string.practice_record_stop
-                        else Res.string.practice_record_start,
-                    ),
+                    if (isRecording) PracticeStrings.recordStop
+                        else PracticeStrings.recordStart,
                     color = if (isRecording) MaterialTheme.colorScheme.primary
                     else Color.White.copy(alpha = 0.85f),
                     fontWeight = if (isRecording) FontWeight.Bold else FontWeight.Normal,
@@ -181,10 +177,8 @@ internal fun RecordTake(
                     },
                 ) {
                     Text(
-                        stringResource(
-                            if (isPlaying) Res.string.practice_record_playing
-                            else Res.string.practice_record_play,
-                        ),
+                        if (isPlaying) PracticeStrings.recordPlaying
+                            else PracticeStrings.recordPlay,
                         color = Color.White.copy(alpha = 0.85f),
                     )
                 }
@@ -198,13 +192,13 @@ internal fun RecordTake(
                     },
                 ) {
                     Text(
-                        stringResource(Res.string.practice_record_delete),
+                        PracticeStrings.recordDelete,
                         color = Color.White.copy(alpha = 0.6f),
                     )
                 }
             } else if (!hasTake && !isRecording) {
                 Text(
-                    text = stringResource(Res.string.practice_record_none),
+                    text = PracticeStrings.recordNone,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.55f),
                 )

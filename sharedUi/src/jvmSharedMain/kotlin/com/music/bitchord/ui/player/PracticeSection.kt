@@ -1,20 +1,27 @@
 package com.music.bitchord.ui.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,16 +36,96 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.chords.ChordSheet
 import com.music.bitchord.data.chords.ChordsRepository
 import com.music.bitchord.data.chords.PracticeState
+import com.music.bitchord.data.chords.SetlistSong
 import com.music.bitchord.data.chords.SheetLine
 import com.music.bitchord.data.chords.activeSheetIndex
 import com.music.bitchord.data.chords.loopBackTarget
 import com.music.bitchord.data.chords.matchSheetTimes
 import com.music.bitchord.data.chords.practiceSections
 import com.music.bitchord.data.lyrics.LyricLine
-import com.music.bitchord.sharedui.resources.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
+
+/**
+ * The practice section's words, in Spanish, as literals — not resources.
+ *
+ * The app's language picker and the phone's language can both sit on
+ * English, and the section still has to read in Spanish for this reader,
+ * so the words live here instead of in the string tables. One place,
+ * so the section's wording stays consistent across its blocks.
+ */
+internal object PracticeStrings {
+    const val sectionTitle = "Práctica"
+    const val sectionHint = "Todo para practicar esta canción en un solo lugar."
+    const val sequenceTitle = "Secuencia de acordes"
+    const val sequenceHint = "Toda la progresión de la canción, en orden."
+    const val sequenceFollowHint = "El acorde que suena está marcado; el siguiente tiene borde."
+    const val sequenceNoSheet = "Sin hoja para esta canción"
+    const val sequenceNoChords = "Esta hoja no tiene acordes"
+    const val perfTitle = "Modo rendimiento"
+    const val perfHint = "Apaga el blur y el movimiento del fondo. Para teléfonos de gama media."
+    const val perfOn = "Activado"
+    const val perfOff = "Apagado"
+    const val modeTitle = "Modo de práctica"
+    const val modeHint = "Elige una sección, baja la velocidad y repítela hasta que salga."
+    const val modeNoSections = "Sin secciones para practicar"
+    const val modeNoSectionsHint =
+        "Las secciones salen de los encabezados de la hoja, cuando la letra sincronizada de la canción está disponible."
+    const val speedLabel = "Velocidad"
+    const val speedPitch = "La velocidad baja sin desafinar: el tono queda igual."
+    const val loopLabel = "Repetir sección"
+    const val loopOn = "Repitiendo"
+    const val scalesTitle = "Escalas"
+    const val scalesHint = "Las notas para improvisar sobre esta canción."
+    const val scalesRoot = "Tónica"
+    const val scalesType = "Escala"
+    const val scalePentMajor = "Pentatónica mayor"
+    const val scalePentMinor = "Pentatónica menor"
+    const val scaleMajor = "Mayor"
+    const val scaleMinor = "Menor natural"
+    const val tunerMetroTitle = "Afinador y metrónomo"
+    const val tunerMetroHint = "Afina la guitarra y lleva el tempo sin salir de práctica."
+    const val tunerEntry = "Afinador"
+    const val metronomeEntry = "Metrónomo"
+    const val recordTitle = "Grabarte"
+    const val recordHint = "Toca encima de la canción y escúchate después."
+    const val recordStart = "Grabar"
+    const val recordStop = "Parar"
+    const val recordPlay = "Escuchar la toma"
+    const val recordPlaying = "Sonando…"
+    const val recordNone = "Sin toma todavía"
+    const val recordDelete = "Borrar"
+    const val micNeeded = "Falta el permiso del micrófono"
+    const val micAllow = "Permitir micrófono"
+    const val singTitle = "Cantar afinado"
+    const val singHint = "Canta y mira si estás afinado con el acorde que suena."
+    const val singNote =
+        "Se compara con las notas del acorde actual, no con la melodía de la voz: la app no tiene la melodía."
+    const val singStart = "Empezar a cantar"
+    const val singStop = "Parar"
+    const val singListening = "Escuchando… canta"
+    const val singQuiet = "Sin voz todavía"
+    const val singInTune = "Afinado"
+    const val singFlat = "Bemol"
+    const val singSharp = "Sostenido"
+    const val singChordTone = "Nota del acorde"
+    const val singNotChordTone = "No es nota del acorde"
+    const val singNoChord = "Sin acorde ahora"
+    const val offlineTitle = "Acordes sin internet"
+    const val offlineSaved = "Hoja guardada en el teléfono"
+    const val offlineNotSaved = "Se guarda sola la primera vez que abre con internet"
+    const val offlineNone = "Sin hoja para esta canción"
+    const val setlistsTitle = "Mis listas"
+    const val setlistsNameHint = "Nombre de la lista"
+    const val setlistsCreate = "Crear"
+    const val setlistsEmpty = "Sin listas todavía"
+    const val setlistsRename = "Renombrar"
+    const val setlistsDelete = "Eliminar"
+    const val setlistsSave = "Guardar"
+    const val setlistsSongsEmpty = "Lista vacía"
+    const val setlistsAddCurrent = "Agregar esta canción"
+    const val setlistsInList = "Ya está en esta lista"
+}
 
 /** The sheet's load, local to this section — the chords panel keeps its own. */
 private sealed interface PracticeSheetState {
@@ -47,16 +134,32 @@ private sealed interface PracticeSheetState {
     data class Loaded(val sheet: ChordSheet) : PracticeSheetState
 }
 
+/** One chord of the progression, and where it first sounds in the flat chord list. */
+private data class SequenceChord(val chord: String, val flatIndex: Int)
+
+/** Which chord of the sequence is sounding now and which comes next. */
+private data class FollowSnapshot(
+    val currentChord: String?,
+    val nextChord: String?,
+    val currentSeqIndex: Int?,
+    val nextSeqIndex: Int?,
+)
+
 /**
  * The practice section: every practice tool for the song now playing, in
  * one organised place, opened from the player's ⋯ menu — not a tab inside
  * the lyrics panel, and never popping up when the lyrics are tapped.
  *
- * The blocks, in order: repeat one section (slow it down, loop it),
- * scales for soloing, recording yourself, the next chord before it
- * comes, performance mode for mid-range phones, singing in tune, and
- * the offline-chords note. They share one sheet load: the chords are
- * fetched once here and read by the blocks that need them.
+ * The blocks, in order: performance mode, the chord sequence, repeat one
+ * section (slow it down, loop it), scales for soloing, the tuner and the
+ * metronome, recording yourself, singing in tune, the setlists, and the
+ * offline-chords note. They share one sheet load: the chords are fetched
+ * once here and read by the blocks that need them.
+ *
+ * Performance: the playhead is polled every 250 ms, but the ticking state
+ * lives in [rememberFollowSnapshot] and is only read inside the two small
+ * blocks that need it (the sequence highlight and the singer). The rest
+ * of the section — the fretboard above all — never recomposes on a tick.
  */
 @Composable
 internal fun PracticeSection(
@@ -70,6 +173,8 @@ internal fun PracticeSection(
     onPracticeRate: ((Float) -> Unit)?,
     setlistHost: SetlistHost?,
     micHost: PracticeMicHost?,
+    onOpenTuner: (() -> Unit)? = null,
+    onOpenMetronome: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var sheetState by remember(trackKey) { mutableStateOf<PracticeSheetState>(PracticeSheetState.Loading) }
@@ -96,19 +201,16 @@ internal fun PracticeSection(
     }
     val followAvailable = followTimes.any { it != null }
 
-    // The active sheet line, polled like the chords panel does: the
-    // playhead ticks twice a second, and a quarter-second poll moves the
-    // current chord within a beat of the vocal.
-    var activeIndex by remember(trackKey) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(followAvailable, followTimes, playhead) {
-        while (followAvailable) {
-            activeIndex = playhead?.let { activeSheetIndex(followTimes, it.positionMs) }
-            delay(250L)
-        }
-    }
-    val (currentChord, nextChord) = remember(sheet, activeIndex, followAvailable) {
-        currentAndNextChord(sheet, followTimes, activeIndex, followAvailable)
-    }
+    // The full progression, consecutive repeats collapsed, computed once
+    // per sheet — it never changes while the song plays.
+    val sequence = remember(sheet) { chordSequence(sheet) }
+    // The live follow, polled like the chords panel does: the playhead
+    // ticks twice a second, and a quarter-second poll moves the current
+    // chord within a beat of the vocal. This section never reads it
+    // itself — only the sequence block and the singer do, inside their
+    // own items, so a tick recomposes those two blocks and nothing else.
+    val follow = rememberFollowSnapshot(sheet, followTimes, followAvailable, playhead)
+
     val firstChord = remember(sheet) {
         sheet?.lines?.firstNotNullOfOrNull { line ->
             (line as? SheetLine.ChordsAndLyric)?.chords?.firstOrNull()?.chord
@@ -158,7 +260,7 @@ internal fun PracticeSection(
     ) {
         item {
             Text(
-                text = stringResource(Res.string.practice_section_title),
+                text = PracticeStrings.sectionTitle,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = Color.White,
             )
@@ -169,11 +271,82 @@ internal fun PracticeSection(
                 modifier = Modifier.padding(top = 2.dp),
             )
             Text(
-                text = stringResource(Res.string.practice_section_hint),
+                text = PracticeStrings.sectionHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
             )
+        }
+
+        // Performance mode first, so it is easy to find on a phone that lags.
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    PracticeSubheading(PracticeStrings.perfTitle)
+                    Text(
+                        text = PracticeStrings.perfHint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.6f),
+                    )
+                }
+                Switch(
+                    checked = performanceMode,
+                    onCheckedChange = { PlayerSettings.setReduceAnimation(it) },
+                )
+            }
+            Text(
+                text = if (performanceMode) PracticeStrings.perfOn else PracticeStrings.perfOff,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+
+        // The song's chord progression, in order — even without synced
+        // timing. With timing, the chord sounding now is marked and the
+        // next one carries a border.
+        item {
+            Spacer(Modifier.height(20.dp))
+            PracticeSubheading(PracticeStrings.sequenceTitle)
+            Text(
+                text = PracticeStrings.sequenceHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            when {
+                sheet == null -> Text(
+                    text = PracticeStrings.sequenceNoSheet,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+
+                sequence.isEmpty() -> Text(
+                    text = PracticeStrings.sequenceNoChords,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.55f),
+                )
+
+                else -> {
+                    val snapshot = follow.value
+                    ChordSequence(
+                        sequence = sequence,
+                        currentIndex = snapshot.currentSeqIndex,
+                        nextIndex = snapshot.nextSeqIndex,
+                    )
+                    if (followAvailable) {
+                        Text(
+                            text = PracticeStrings.sequenceFollowHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
         }
 
         // Repeat one section, slow it down, loop it.
@@ -182,18 +355,14 @@ internal fun PracticeSection(
             state = practiceState,
             onStateChange = { practiceState = it },
             onSeekToMs = onSeekToMs,
-            setlistHost = setlistHost,
-            trackKey = trackKey,
-            title = title,
-            artist = artist,
         )
 
         // Scales for soloing over this song.
         item {
             Spacer(Modifier.height(20.dp))
-            PracticeSubheading(stringResource(Res.string.practice_scales_title))
+            PracticeSubheading(PracticeStrings.scalesTitle)
             Text(
-                text = stringResource(Res.string.practice_scales_hint),
+                text = PracticeStrings.scalesHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -205,10 +374,36 @@ internal fun PracticeSection(
             )
         }
 
+        // Tuner and metronome: the existing sheets, opened from here.
+        if (onOpenTuner != null || onOpenMetronome != null) {
+            item {
+                Spacer(Modifier.height(20.dp))
+                PracticeSubheading(PracticeStrings.tunerMetroTitle)
+                Text(
+                    text = PracticeStrings.tunerMetroHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                if (onOpenTuner != null) {
+                    PracticeToolRow(
+                        label = PracticeStrings.tunerEntry,
+                        onClick = onOpenTuner,
+                    )
+                }
+                if (onOpenMetronome != null) {
+                    PracticeToolRow(
+                        label = PracticeStrings.metronomeEntry,
+                        onClick = onOpenMetronome,
+                    )
+                }
+            }
+        }
+
         // Record yourself playing over the song.
         item {
             Spacer(Modifier.height(20.dp))
-            PracticeSubheading(stringResource(Res.string.practice_record_title))
+            PracticeSubheading(PracticeStrings.recordTitle)
             RecordTake(
                 micHost = micHost,
                 onStopOtherMicUse = { micHost?.stopListening() },
@@ -217,87 +412,38 @@ internal fun PracticeSection(
             )
         }
 
-        // The next chord, before it comes.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(stringResource(Res.string.practice_next_chord_title))
-            if (!followAvailable) {
-                Text(
-                    text = stringResource(Res.string.practice_next_chord_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.55f),
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NextChordChip(
-                        label = stringResource(Res.string.practice_next_chord_now),
-                        chord = currentChord
-                            ?: stringResource(Res.string.practice_next_chord_none),
-                        emphasized = true,
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    NextChordChip(
-                        label = stringResource(Res.string.practice_next_chord_next),
-                        chord = nextChord
-                            ?: stringResource(Res.string.practice_next_chord_none),
-                        emphasized = false,
-                    )
-                }
-            }
-        }
-
-        // Performance mode for mid-range phones.
-        item {
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    PracticeSubheading(stringResource(Res.string.practice_perf_title))
-                    Text(
-                        text = stringResource(Res.string.practice_perf_hint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.6f),
-                    )
-                }
-                Switch(
-                    checked = performanceMode,
-                    onCheckedChange = { PlayerSettings.setReduceAnimation(it) },
-                )
-            }
-            Text(
-                text = stringResource(
-                    if (performanceMode) Res.string.practice_perf_on
-                    else Res.string.practice_perf_off,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
         // Sing in tune with the chord sounding now.
         item {
             Spacer(Modifier.height(20.dp))
-            PracticeSubheading(stringResource(Res.string.practice_sing_title))
+            PracticeSubheading(PracticeStrings.singTitle)
             SingInTune(
-                currentChord = currentChord,
+                currentChord = follow.value.currentChord,
                 micHost = micHost,
                 onStopOtherMicUse = { stopRecordSignal++ },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
+        // The setlists.
+        if (setlistHost != null) {
+            item {
+                Spacer(Modifier.height(20.dp))
+                SetlistsPanel(
+                    host = setlistHost,
+                    currentSong = SetlistSong(videoId = trackKey, title = title, artist = artist),
+                )
+            }
+        }
+
         // Offline chords: whether this sheet is already on the phone.
         item {
             Spacer(Modifier.height(20.dp))
-            PracticeSubheading(stringResource(Res.string.practice_offline_title))
+            PracticeSubheading(PracticeStrings.offlineTitle)
             Text(
                 text = when {
-                    sheet == null -> stringResource(Res.string.practice_offline_none)
-                    offlineSaved -> stringResource(Res.string.practice_offline_saved)
-                    else -> stringResource(Res.string.practice_offline_not_saved)
+                    sheet == null -> PracticeStrings.offlineNone
+                    offlineSaved -> PracticeStrings.offlineSaved
+                    else -> PracticeStrings.offlineNotSaved
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.6f),
@@ -318,47 +464,152 @@ private fun PracticeSubheading(text: String) {
     )
 }
 
-/** One chord in the next-chord preview: its label and the chord itself. */
+/** One row that opens another tool: its name and a chevron. */
 @Composable
-private fun NextChordChip(label: String, chord: String, emphasized: Boolean) {
-    Column {
+private fun PracticeToolRow(label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = 0.55f),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+            color = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.weight(1f),
         )
         Text(
-            text = chord,
-            style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
-            ),
-            color = if (emphasized) MaterialTheme.colorScheme.primary
-            else Color.White.copy(alpha = 0.9f),
+            text = "›",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White.copy(alpha = 0.55f),
         )
     }
 }
 
 /**
- * The chord sounding now and the one after it, from the sheet's lines
- * and the follow times. The current chord is the first chord of the
- * active line — a sheet carries no timings inside a line, so the line
- * is the finest grain there is — and the next is the chord after it in
- * the sheet. Without synced lyrics there is no active line, so both
- * are null and the section says so instead of guessing.
+ * The progression as a flowing row of chips: the chord sounding now
+ * filled in the accent colour, the next one with an accent border, the
+ * rest plain. No timing, no highlight — the sequence still reads, which
+ * is the point: a song without synced lyrics still has a progression.
  */
-private fun currentAndNextChord(
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChordSequence(
+    sequence: List<SequenceChord>,
+    currentIndex: Int?,
+    nextIndex: Int?,
+    modifier: Modifier = Modifier,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    ) {
+        sequence.forEachIndexed { index, entry ->
+            val isCurrent = index == currentIndex
+            val isNext = index == nextIndex
+            Box(
+                modifier = Modifier
+                    .background(
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary
+                        else Color.White.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(8.dp),
+                    )
+                    .then(
+                        if (isNext) Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(8.dp),
+                        ) else Modifier,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = entry.chord,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.9f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The song's progression in order, taken from the loaded sheet:
+ * every chord of every line, consecutive repeats of the same chord
+ * collapsed so the progression reads cleanly (C – G – Am – F, not
+ * C C C G G Am…). The flat index of each kept chord is where it first
+ * sounds, so the follow can map the chord playing now onto it.
+ */
+private fun chordSequence(sheet: ChordSheet?): List<SequenceChord> {
+    if (sheet == null) return emptyList()
+    val out = mutableListOf<SequenceChord>()
+    var flatIndex = 0
+    for (line in sheet.lines) {
+        if (line !is SheetLine.ChordsAndLyric) continue
+        for (chordAt in line.chords) {
+            if (out.isEmpty() || out.last().chord != chordAt.chord) {
+                out += SequenceChord(chordAt.chord, flatIndex)
+            }
+            flatIndex++
+        }
+    }
+    return out
+}
+
+/**
+ * The live follow, polled every 250 ms like the chords panel does.
+ * The state is created and written here, and only ever read inside the
+ * two small blocks that need it (the sequence highlight and the
+ * singer) — this holder never reads it, so a tick does not recompose
+ * the section that hosts it.
+ */
+@Composable
+private fun rememberFollowSnapshot(
     sheet: ChordSheet?,
     followTimes: List<Long?>,
+    followAvailable: Boolean,
+    playhead: LyricPlayhead?,
+): State<FollowSnapshot> {
+    val snapshot = remember(sheet, followAvailable) {
+        mutableStateOf(FollowSnapshot(null, null, null, null))
+    }
+    LaunchedEffect(sheet, followAvailable, followTimes, playhead) {
+        while (followAvailable) {
+            val active = playhead?.let { activeSheetIndex(followTimes, it.positionMs) }
+            snapshot.value = computeFollowSnapshot(sheet, active, followAvailable)
+            delay(250L)
+        }
+    }
+    return snapshot
+}
+
+/**
+ * Which chord of the sequence is sounding now and which comes next.
+ * The current chord is the first chord of the active line — a sheet
+ * carries no timings inside a line, so the line is the finest grain
+ * there is — and the next is the chord after it in the progression.
+ * Without synced lyrics there is no active line, so both are null and
+ * the sequence shows with no highlight instead of guessing.
+ */
+private fun computeFollowSnapshot(
+    sheet: ChordSheet?,
     activeIndex: Int?,
     followAvailable: Boolean,
-): Pair<String?, String?> {
-    if (sheet == null || !followAvailable) return null to null
+): FollowSnapshot {
+    if (sheet == null || !followAvailable) return FollowSnapshot(null, null, null, null)
+    val sequence = chordSequence(sheet)
+    if (sequence.isEmpty()) return FollowSnapshot(null, null, null, null)
     val flat = sheet.lines.flatMapIndexed { lineIndex, line ->
         if (line is SheetLine.ChordsAndLyric) line.chords.map { lineIndex to it.chord }
         else emptyList()
     }
-    if (flat.isEmpty()) return null to null
-    val currentIdx = when {
+    if (flat.isEmpty()) return FollowSnapshot(null, null, null, null)
+    val currentFlatIdx = when {
         activeIndex == null -> 0
         else -> {
             val atActive = flat.indexOfFirst { it.first == activeIndex }
@@ -366,5 +617,14 @@ private fun currentAndNextChord(
             else flat.indexOfLast { it.first < activeIndex }.coerceAtLeast(0)
         }
     }
-    return flat.getOrNull(currentIdx)?.second to flat.getOrNull(currentIdx + 1)?.second
+    // The sequence entry sounding now: the last one whose first
+    // occurrence is at or before the chord playing now.
+    val currentSeq = sequence.indexOfLast { it.flatIndex <= currentFlatIdx }.coerceAtLeast(0)
+    val nextSeq = (currentSeq + 1).takeIf { it < sequence.size }
+    return FollowSnapshot(
+        currentChord = sequence.getOrNull(currentSeq)?.chord,
+        nextChord = sequence.getOrNull(currentSeq + 1)?.chord,
+        currentSeqIndex = currentSeq,
+        nextSeqIndex = nextSeq,
+    )
 }

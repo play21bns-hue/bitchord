@@ -24,10 +24,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.chords.chordTones
 import com.music.bitchord.data.tuner.PitchReading
 import com.music.bitchord.data.tuner.isInTune
-import com.music.bitchord.sharedui.resources.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * The microphone for the practice section, borrowed from the tuner: the
@@ -70,7 +68,7 @@ internal fun SingInTune(
 
     Column(modifier = modifier) {
         Text(
-            text = stringResource(Res.string.practice_sing_hint),
+            text = PracticeStrings.singHint,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.6f),
             modifier = Modifier.padding(bottom = 8.dp),
@@ -81,13 +79,13 @@ internal fun SingInTune(
         }
         if (!tunerState.micGranted) {
             Text(
-                text = stringResource(Res.string.practice_record_mic_needed),
+                text = PracticeStrings.micNeeded,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.padding(bottom = 4.dp),
             )
             TextButton(onClick = { micHost.requestMicPermission() }) {
-                Text(stringResource(Res.string.practice_record_allow_mic))
+                Text(PracticeStrings.micAllow)
             }
             return@Column
         }
@@ -103,10 +101,8 @@ internal fun SingInTune(
                 },
             ) {
                 Text(
-                    stringResource(
-                        if (listening) Res.string.practice_sing_stop
-                        else Res.string.practice_sing_start,
-                    ),
+                    if (listening) PracticeStrings.singStop
+                        else PracticeStrings.singStart,
                     color = if (listening) MaterialTheme.colorScheme.primary
                     else Color.White.copy(alpha = 0.85f),
                     fontWeight = if (listening) FontWeight.Bold else FontWeight.Normal,
@@ -115,7 +111,7 @@ internal fun SingInTune(
             Spacer(Modifier.width(8.dp))
             if (listening) {
                 Text(
-                    text = stringResource(Res.string.practice_sing_listening),
+                    text = PracticeStrings.singListening,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.6f),
                 )
@@ -130,7 +126,7 @@ internal fun SingInTune(
             )
         }
         Text(
-            text = stringResource(Res.string.practice_sing_note),
+            text = PracticeStrings.singNote,
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.45f),
             modifier = Modifier.padding(top = 8.dp),
@@ -147,7 +143,7 @@ private fun SingReading(
 ) {
     if (pitch == null) {
         Text(
-            text = stringResource(Res.string.practice_sing_quiet),
+            text = PracticeStrings.singQuiet,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White.copy(alpha = 0.55f),
         )
@@ -160,23 +156,23 @@ private fun SingReading(
     val verdictColor: Color
     when {
         currentChord == null || chordTones == null -> {
-            verdict = stringResource(Res.string.practice_sing_no_chord)
+            verdict = PracticeStrings.singNoChord
             verdictColor = Color.White.copy(alpha = 0.6f)
         }
         isChordTone && inTune -> {
-            verdict = stringResource(Res.string.practice_sing_in_tune)
+            verdict = PracticeStrings.singInTune
             verdictColor = Color(0xFF7BC47F)
         }
         isChordTone && pitch.cents < 0 -> {
-            verdict = stringResource(Res.string.practice_sing_flat)
+            verdict = PracticeStrings.singFlat
             verdictColor = Color(0xFFE8B04B)
         }
         isChordTone -> {
-            verdict = stringResource(Res.string.practice_sing_sharp)
+            verdict = PracticeStrings.singSharp
             verdictColor = Color(0xFFE8B04B)
         }
         else -> {
-            verdict = stringResource(Res.string.practice_sing_not_chord_tone)
+            verdict = PracticeStrings.singNotChordTone
             verdictColor = Color(0xFFE07A7A)
         }
     }
@@ -207,8 +203,8 @@ private fun SingReading(
                 color = Color.White.copy(alpha = 0.6f),
             )
             Text(
-                text = if (isChordTone) stringResource(Res.string.practice_sing_chord_tone)
-                else stringResource(Res.string.practice_sing_not_chord_tone),
+                text = if (isChordTone) PracticeStrings.singChordTone
+                else PracticeStrings.singNotChordTone,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.55f),
             )

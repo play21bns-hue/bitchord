@@ -56,7 +56,8 @@ data class TunerScreenState(
     val currentBeat: Int = -1,
 )
 
-private enum class TunerTab { TUNER, METRONOME }
+/** Which tab of the tuner sheet opens: the tuner, or the metronome. */
+enum class TunerTab { TUNER, METRONOME }
 
 /**
  * Tuner and metronome, in one sheet opened from the player's ⋯ menu.
@@ -65,6 +66,9 @@ private enum class TunerTab { TUNER, METRONOME }
  * tab row the lyrics/chords/tone panel uses, no new theme. The tuner
  * listens only while this sheet is up — the controller stops the mic when
  * it closes — and the metronome keeps the tempo it was left on.
+ *
+ * [initialTab] is which tab the sheet opens on: the practice section
+ * opens it straight on the metronome when that is what was asked for.
  */
 @Composable
 fun TunerSheet(
@@ -75,9 +79,10 @@ fun TunerSheet(
     onSetBpm: (Int) -> Unit,
     onSetBeatsPerBar: (Int) -> Unit,
     onToggleMetronome: () -> Unit,
+    initialTab: TunerTab = TunerTab.TUNER,
     modifier: Modifier = Modifier,
 ) {
-    var tab by remember { mutableStateOf(TunerTab.TUNER) }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     Column(
         modifier = modifier
             .fillMaxWidth()

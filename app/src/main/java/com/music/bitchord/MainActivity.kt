@@ -325,6 +325,7 @@ import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.ui.screens.MoodGridPage
 import com.music.bitchord.ui.player.NowPlayingScreen
 import com.music.bitchord.ui.player.TunerSheet
+import com.music.bitchord.ui.player.TunerTab
 import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
 import com.music.bitchord.ui.player.QueueBulkAction
 import kotlinx.coroutines.CompletableDeferred
@@ -732,6 +733,8 @@ private fun BitChordApp(
      * clicks outlive the sheet.
      */
     var tunerOpen by remember { mutableStateOf(false) }
+    /** Which tab the tuner sheet opens on: the practice section's metronome entry asks for it. */
+    var tunerInitialTab by remember { mutableStateOf(TunerTab.TUNER) }
     /**
      * Whether the practice section sheet is up. Opened from the player's
      * ⋯ menu, like the tuner — the section itself lives in the player,
@@ -2730,6 +2733,18 @@ private fun BitChordApp(
             setlistHost = com.music.bitchord.data.spotify.SetlistStoreHost,
             practiceOpen = practiceOpen,
             onPracticeOpenChange = { practiceOpen = it },
+            // The practice section's tuner and metronome entries: close
+            // the section, then open the tuner sheet on the asked tab.
+            onOpenTuner = {
+                practiceOpen = false
+                tunerInitialTab = TunerTab.TUNER
+                tunerOpen = true
+            },
+            onOpenMetronome = {
+                practiceOpen = false
+                tunerInitialTab = TunerTab.METRONOME
+                tunerOpen = true
+            },
             practiceMicHost = practiceMicHost,
             onSeekFraction = { fraction ->
                 controller?.let { player ->
@@ -4959,6 +4974,7 @@ private fun BitChordApp(
                 onOpenTuner = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
+                        tunerInitialTab = TunerTab.TUNER
                         tunerOpen = true
                     }
                 } else {
@@ -5224,6 +5240,7 @@ private fun BitChordApp(
                     onSetBpm = { tunerController.setBpm(it) },
                     onSetBeatsPerBar = { tunerController.setBeatsPerBar(it) },
                     onToggleMetronome = { tunerController.toggleMetronome() },
+                    initialTab = tunerInitialTab,
                 )
             }
         }

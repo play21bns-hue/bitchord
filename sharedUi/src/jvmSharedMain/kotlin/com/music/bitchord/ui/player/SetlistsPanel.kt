@@ -26,9 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.chords.SetlistLibrary
 import com.music.bitchord.data.chords.SetlistSong
-import com.music.bitchord.sharedui.resources.*
 import kotlinx.coroutines.flow.StateFlow
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * What the player UI needs from wherever the setlists live. The app
@@ -65,7 +63,7 @@ internal fun SetlistsPanel(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(Res.string.setlists_title),
+            text = PracticeStrings.setlistsTitle,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = Color.White,
             modifier = Modifier.padding(bottom = 8.dp),
@@ -84,7 +82,7 @@ internal fun SetlistsPanel(
                 decorationBox = { innerTextField ->
                     if (newName.isEmpty()) {
                         Text(
-                            stringResource(Res.string.setlists_name_hint),
+                            PracticeStrings.setlistsNameHint,
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White.copy(alpha = 0.4f),
                         )
@@ -99,12 +97,12 @@ internal fun SetlistsPanel(
                 },
                 enabled = newName.isNotBlank(),
             ) {
-                Text(stringResource(Res.string.setlists_create))
+                Text(PracticeStrings.setlistsCreate)
             }
         }
         if (library.setlists.isEmpty()) {
             Text(
-                text = stringResource(Res.string.setlists_empty),
+                text = PracticeStrings.setlistsEmpty,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.55f),
                 modifier = Modifier.padding(top = 8.dp),
@@ -133,7 +131,7 @@ internal fun SetlistsPanel(
                             host.rename(list.id, renameText)
                             renamingId = null
                         }) {
-                            Text(stringResource(Res.string.setlists_save))
+                            Text(PracticeStrings.setlistsSave)
                         }
                     } else {
                         Text(
@@ -151,17 +149,17 @@ internal fun SetlistsPanel(
                             renamingId = list.id
                             renameText = list.name
                         }) {
-                            Text(stringResource(Res.string.setlists_rename))
+                            Text(PracticeStrings.setlistsRename)
                         }
                         TextButton(onClick = { host.delete(list.id) }) {
-                            Text(stringResource(Res.string.setlists_delete))
+                            Text(PracticeStrings.setlistsDelete)
                         }
                     }
                 }
                 if (expanded) {
                     if (list.songs.isEmpty()) {
                         Text(
-                            text = stringResource(Res.string.setlists_songs_empty),
+                            text = PracticeStrings.setlistsSongsEmpty,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.55f),
                             modifier = Modifier.padding(start = 8.dp, top = 4.dp),
@@ -211,10 +209,8 @@ internal fun SetlistsPanel(
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Text(
-                                stringResource(
-                                    if (alreadyIn) Res.string.setlists_in_list
-                                    else Res.string.setlists_add_current,
-                                ),
+                                if (alreadyIn) PracticeStrings.setlistsInList
+                                    else PracticeStrings.setlistsAddCurrent,
                             )
                         }
                     }

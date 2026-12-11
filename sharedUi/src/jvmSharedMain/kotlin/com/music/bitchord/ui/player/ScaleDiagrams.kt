@@ -29,8 +29,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.music.bitchord.sharedui.resources.*
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * The scales a guitarist reaches for to solo: pentatonic major and minor,
@@ -80,7 +78,7 @@ internal fun ScaleDiagrams(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.practice_scales_root),
+                text = PracticeStrings.scalesRoot,
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.6f),
             )
@@ -103,7 +101,7 @@ internal fun ScaleDiagrams(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.practice_scales_type),
+                text = PracticeStrings.scalesType,
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.6f),
             )
@@ -113,13 +111,13 @@ internal fun ScaleDiagrams(
                     Text(
                         when (type) {
                             ScaleType.PENTATONIC_MAJOR ->
-                                stringResource(Res.string.practice_scale_pent_major)
+                                PracticeStrings.scalePentMajor
                             ScaleType.PENTATONIC_MINOR ->
-                                stringResource(Res.string.practice_scale_pent_minor)
+                                PracticeStrings.scalePentMinor
                             ScaleType.MAJOR ->
-                                stringResource(Res.string.practice_scale_major)
+                                PracticeStrings.scaleMajor
                             ScaleType.NATURAL_MINOR ->
-                                stringResource(Res.string.practice_scale_minor)
+                                PracticeStrings.scaleMinor
                         },
                         color = if (type == scale) MaterialTheme.colorScheme.primary
                         else Color.White.copy(alpha = 0.85f),
