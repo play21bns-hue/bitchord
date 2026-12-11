@@ -136,6 +136,7 @@ import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
 import com.music.bitchord.data.LocalMediaRepository
+import com.music.bitchord.data.chords.ChordsRepository
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.listentogether.partyQueueIndexOf
@@ -433,6 +434,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Chord sheets fetched once are kept on disk, so the chords open
+        // without internet afterwards (see ChordsRepository).
+        ChordsRepository.diskCacheDir = java.io.File(filesDir, "chord-sheets")
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
@@ -728,6 +732,12 @@ private fun BitChordApp(
      * clicks outlive the sheet.
      */
     var tunerOpen by remember { mutableStateOf(false) }
+    /**
+     * Whether the practice section sheet is up. Opened from the player's
+     * ⋯ menu, like the tuner — the section itself lives in the player,
+     * where the song's lyrics and playhead are.
+     */
+    var practiceOpen by remember { mutableStateOf(false) }
     /**
      * Whether the track menu that is up was opened from the player.
      *
@@ -2264,6 +2274,20 @@ private fun BitChordApp(
     ) { granted ->
         (context as? Activity)?.let { tunerController.onMicPermissionResult(granted, it) }
     }
+    // The practice section's microphone, borrowed from the tuner: the
+    // tuner already owns the mic, the permission and the pitch detector,
+    // so singing reuses it instead of opening a second recorder.
+    val practiceMicHost = remember(tunerController) {
+        object : com.music.bitchord.ui.player.PracticeMicHost {
+            override val state = tunerController.state
+            override fun startListening() = tunerController.startListening()
+            override fun stopListening() = tunerController.stopListening()
+            override fun requestMicPermission() {
+                tunerController.markPermissionAsked()
+                tunerMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
     // Opening the sheet re-reads the permission and starts listening when
     // it is already granted; a first open asks from the sheet's own button.
     // Note: RECORD_AUDIO is not in the manifest yet (see the tuner report) —
@@ -2697,13 +2721,16 @@ private fun BitChordApp(
             },
             currentPlaybackSong = { controller?.currentMediaItem?.toSong() },
             onBlockedControl = showHostOnlyNotice,
-            // Practice mode's speed request lands on the player's own
+            // The practice section's speed request lands on the player's own
             // speed control, the one the crossfade controller applies to
-            // the ExoPlayer.
+            // the ExoPlayer (pitch-preserving since the key-lock change).
             onPracticeRateChange = { rate ->
                 com.music.bitchord.data.settings.AppSettings.setPlaybackSpeed(rate)
             },
             setlistHost = com.music.bitchord.data.spotify.SetlistStoreHost,
+            practiceOpen = practiceOpen,
+            onPracticeOpenChange = { practiceOpen = it },
+            practiceMicHost = practiceMicHost,
             onSeekFraction = { fraction ->
                 controller?.let { player ->
                     // Read at the moment of the seek, not from the
@@ -4933,6 +4960,15 @@ private fun BitChordApp(
                     {
                         songActions = null
                         tunerOpen = true
+                    }
+                } else {
+                    null
+                },
+                // The practice section, same rule: only the player offers it.
+                onOpenPractice = if (fromPlayer && !fromQueue) {
+                    {
+                        songActions = null
+                        practiceOpen = true
                     }
                 } else {
                     null

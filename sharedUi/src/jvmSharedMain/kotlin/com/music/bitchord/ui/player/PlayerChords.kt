@@ -58,8 +58,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
-/** Which of the four sheets the open player panel is showing. */
-internal enum class PlayerSheetTab { LYRICS, CHORDS, TONE, PRACTICE }
+/**
+ * Which of the three sheets the open player panel is showing. Practice
+ * is not one of them any more: it lives in its own section, opened from
+ * the player's ⋯ menu, so the lyrics panel never shows practice tools.
+ */
+internal enum class PlayerSheetTab { LYRICS, CHORDS, TONE }
 
 /**
  * The lyrics panel with three more tabs beside it: the chords for this
@@ -88,14 +92,8 @@ internal fun LyricsChordsPanel(
     lyrics: List<LyricLine> = emptyList(),
     /** The playhead the lyrics read — the chords follow the song through it. */
     playhead: LyricPlayhead? = null,
-    /** The track's length, for practice sections that run to its end. */
+    /** The track's length, for the chord sheet's follow. */
     durationMs: Long = 0L,
-    /** Seek the player, for practice mode jumping back to a section start. */
-    onSeekToMs: ((Long) -> Unit)? = null,
-    /** Ask the player for a practice speed; the host applies it to playback. */
-    onPracticeRate: ((Float) -> Unit)? = null,
-    /** The setlists, when the host wired them; null hides the lists. */
-    setlistHost: SetlistHost? = null,
     lyricsContent: @Composable () -> Unit,
 ) {
     Column(modifier = modifier) {
@@ -126,19 +124,11 @@ internal fun LyricsChordsPanel(
                 selected = tab == PlayerSheetTab.TONE,
                 onClick = { onSelectTab(PlayerSheetTab.TONE) },
             )
-            Spacer(Modifier.width(32.dp))
-            SheetTab(
-                label = stringResource(Res.string.practice_tab),
-                selected = tab == PlayerSheetTab.PRACTICE,
-                onClick = { onSelectTab(PlayerSheetTab.PRACTICE) },
-            )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 PlayerSheetTab.LYRICS -> lyricsContent()
-                PlayerSheetTab.CHORDS,
-                PlayerSheetTab.PRACTICE -> ChordsPanel(
-                    tab = tab,
+                PlayerSheetTab.CHORDS -> ChordsPanel(
                     trackKey = trackKey,
                     title = title,
                     artist = artist,
@@ -147,9 +137,6 @@ internal fun LyricsChordsPanel(
                     lyrics = lyrics,
                     playhead = playhead,
                     durationMs = durationMs,
-                    onSeekToMs = onSeekToMs,
-                    onPracticeRate = onPracticeRate,
-                    setlistHost = setlistHost,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -353,12 +340,7 @@ internal fun ChordsPanel(
     modifier: Modifier = Modifier,
     lyrics: List<LyricLine> = emptyList(),
     playhead: LyricPlayhead? = null,
-    /** Which view of the chords feature is up: sheet or practice. */
-    tab: PlayerSheetTab = PlayerSheetTab.CHORDS,
     durationMs: Long = 0L,
-    onSeekToMs: ((Long) -> Unit)? = null,
-    onPracticeRate: ((Float) -> Unit)? = null,
-    setlistHost: SetlistHost? = null,
 ) {
     var state by remember(trackKey) { mutableStateOf<ChordsUiState>(ChordsUiState.Loading) }
     var transpose by remember(trackKey) { mutableIntStateOf(0) }
@@ -454,27 +436,6 @@ internal fun ChordsPanel(
                 listState.scrollBy(AUTOSCROLL_PX_PER_TICK * speed)
             }
         }
-    }
-
-    // The practice view shares this panel's sheet load — it reads the
-    // same loaded sheet and follow times — but draws its own content
-    // instead of the sheet.
-    if (tab == PlayerSheetTab.PRACTICE) {
-        PracticePanel(
-            sheet = loadedSheet,
-            followTimes = followTimes,
-            durationMs = durationMs,
-            playhead = playhead,
-            active = active,
-            trackKey = trackKey,
-            title = title,
-            artist = artist,
-            onSeekToMs = onSeekToMs,
-            onPracticeRate = onPracticeRate,
-            setlistHost = setlistHost,
-            modifier = modifier,
-        )
-        return
     }
 
     // The diagram opens over the sheet: tapping a chord chip shows how

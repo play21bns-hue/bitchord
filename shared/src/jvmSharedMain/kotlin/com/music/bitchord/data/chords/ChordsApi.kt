@@ -6,8 +6,10 @@ import com.music.bitchord.data.lyrics.forLyricsSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Request
+import java.io.File
 import java.net.URLEncoder
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
@@ -54,6 +56,15 @@ object ChordsRepository {
     private val misses = ConcurrentHashMap.newKeySet<String>()
 
     /**
+     * Where fetched sheets are kept on disk, so the chords open without
+     * internet the second time. The app sets this once at startup to a
+     * private files dir; null means memory-only, as before. The raw sheet
+     * text is stored, not the parsed lines — re-parsing on read keeps one
+     * source of truth for the sheet format.
+     */
+    var diskCacheDir: File? = null
+
+    /**
      * The chord sheet for a track, or null when Free Chord Book has no chord
      * sheet for it. Never invents one: a null is the panel saying so, not a
      * guess at the chords.
@@ -67,18 +78,71 @@ object ChordsRepository {
         if (!forceRefresh) {
             cache[videoId]?.let { return it }
             if (videoId in misses) return null
+            readDisk(videoId)?.let {
+                cache[videoId] = it
+                return it
+            }
         }
         val found = withContext(Dispatchers.IO) { lookup(title, artist) }
         if (found != null) {
             misses.remove(videoId)
-            cache[videoId] = found
+            cache[videoId] = found.first
+            writeDisk(videoId, found.first, found.second)
         } else {
             misses.add(videoId)
         }
-        return found
+        return found?.first
     }
 
-    private fun lookup(title: String, artist: String): Result? {
+    /** True when this track's sheet is kept on disk and opens without internet. */
+    fun isCachedOnDisk(videoId: String): Boolean {
+        val dir = diskCacheDir ?: return false
+        return File(dir, diskName(videoId)).exists()
+    }
+
+    /** A sheet kept on disk, keyed by video id. Null when there is none or it does not parse. */
+    private fun readDisk(videoId: String): Result? {
+        val dir = diskCacheDir ?: return null
+        val file = File(dir, diskName(videoId))
+        val body = runCatching { file.readText() }.getOrNull() ?: return null
+        val cached = runCatching { json.decodeFromString<CachedSheet>(body) }.getOrNull()
+            ?: return null
+        if (cached.content.isBlank()) return null
+        return Result(
+            sheet = ChordSheet(
+                title = cached.title,
+                artist = cached.artist,
+                sourceUrl = cached.sourceUrl,
+                lines = parseChordContent(cached.content),
+            ),
+            tabId = cached.tabId,
+        )
+    }
+
+    /** Keeps a fetched sheet on disk for the next visit without internet. Failures are silent. */
+    private fun writeDisk(videoId: String, result: Result, content: String) {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            dir.mkdirs()
+            File(dir, diskName(videoId)).writeText(
+                json.encodeToString(
+                    CachedSheet(
+                        title = result.sheet.title,
+                        artist = result.sheet.artist,
+                        sourceUrl = result.sheet.sourceUrl,
+                        tabId = result.tabId,
+                        content = content,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun diskName(videoId: String): String =
+        videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.takeIf { it.isNotEmpty() }
+            ?.plus(".json") ?: "sheet.json"
+
+    private fun lookup(title: String, artist: String): Pair<Result, String>? {
         val searchArtist = artist.artistForLyricsSearch()
         val body = chordsGet("$SEARCH_BASE?q=${URLEncoder.encode(searchArtist, "UTF-8")}")
             ?: return null
@@ -102,7 +166,7 @@ object ChordsRepository {
                 lines = parseChordContent(sheet.content),
             ),
             tabId = hit.tab_id,
-        )
+        ) to sheet.content
     }
 
     /**
@@ -164,6 +228,16 @@ private data class SearchHit(
     val rating: Double = 0.0,
     val pop: Int = 0,
     val api_url: String = "",
+)
+
+/** One sheet as kept on disk: the raw text plus its identity, re-parsed on read. */
+@Serializable
+private data class CachedSheet(
+    val title: String = "",
+    val artist: String = "",
+    val sourceUrl: String = "",
+    val tabId: Int = 0,
+    val content: String = "",
 )
 
 @Serializable

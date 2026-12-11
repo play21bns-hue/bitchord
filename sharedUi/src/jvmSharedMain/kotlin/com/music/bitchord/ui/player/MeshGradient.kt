@@ -216,7 +216,11 @@ internal fun MeshGradientBackground(
             ) else Modifier.drawBehind {
                 drawRect(ambientColor(held.base, target?.base, mix.ease()))
             })
-            .blur(blurRadius),
+            // Performance mode ("reduce animation") drops the blur as well as
+            // the drift: a full-screen blur is the expensive half of this
+            // backdrop on a mid-range phone, and the flat colours still read
+            // as the song's palette without it.
+            .then(if (reduceAnimation) Modifier else Modifier.blur(blurRadius)),
     ) {
         val drift = phase.value
 

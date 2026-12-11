@@ -462,3 +462,47 @@ fun findChordDiagram(chordName: String): ChordFingering? {
     }
     return DIAGRAM_BY_KEY[DiagramKey(rootPc, quality, bassPc)]
 }
+
+/**
+ * The pitch classes (0 = C, 11 = B) of a chord's tones, for the singer
+ * and the scale viewer: the notes that belong to the chord. A slash bass
+ * adds its own note. Null when the name is not a chord this table reads —
+ * the same names [findChordDiagram] refuses.
+ *
+ * Standard intervals above the root: major 0-4-7, minor 0-3-7, dominant
+ * seventh 0-4-7-10, minor seventh 0-3-7-10, major seventh 0-4-7-11,
+ * sus4 0-5-7, sus2 0-2-7, add9 0-4-7-2, sixth 0-4-7-9, diminished
+ * 0-3-6, augmented 0-4-8, half-diminished 0-3-6-10.
+ */
+fun chordTones(chordName: String): List<Int>? {
+    val compact = chordName.replace(" ", "")
+    if (compact.isEmpty() || compact.equals("N.C.", ignoreCase = true)) return null
+    val main = compact.substringBefore("/")
+    val rootMatch = CHORD_NAME.matchEntire(main) ?: return null
+    val (letter, accidental, suffix) = rootMatch.destructured
+    val rootPc = notePc(letter.first().uppercaseChar(), accidental.singleOrNull()) ?: return null
+    val quality = parseQuality(suffix) ?: return null
+    val intervals = when (quality) {
+        ChordQuality.MAJOR -> listOf(0, 4, 7)
+        ChordQuality.MINOR -> listOf(0, 3, 7)
+        ChordQuality.SEVEN -> listOf(0, 4, 7, 10)
+        ChordQuality.MINOR_SEVEN -> listOf(0, 3, 7, 10)
+        ChordQuality.MAJOR_SEVEN -> listOf(0, 4, 7, 11)
+        ChordQuality.SUS4 -> listOf(0, 5, 7)
+        ChordQuality.SUS2 -> listOf(0, 2, 7)
+        ChordQuality.ADD9 -> listOf(0, 4, 7, 2)
+        ChordQuality.SIX -> listOf(0, 4, 7, 9)
+        ChordQuality.DIM -> listOf(0, 3, 6)
+        ChordQuality.AUG -> listOf(0, 4, 8)
+        ChordQuality.MINOR_SEVEN_FLAT_FIVE -> listOf(0, 3, 6, 10)
+    }
+    val tones = intervals.map { (rootPc + it) % 12 }.toMutableList()
+    if (compact.contains("/")) {
+        val bassMatch = BASS_NOTE.matchEntire(compact.substringAfter("/")) ?: return null
+        val (bassLetter, bassAccidental) = bassMatch.destructured
+        val bassPc = notePc(bassLetter.first().uppercaseChar(), bassAccidental.singleOrNull())
+            ?: return null
+        if (bassPc !in tones) tones += bassPc
+    }
+    return tones
+}

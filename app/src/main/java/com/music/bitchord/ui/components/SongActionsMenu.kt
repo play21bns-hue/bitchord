@@ -184,6 +184,12 @@ fun SongActionsMenu(
      */
     onOpenTuner: (() -> Unit)? = null,
     /**
+     * Opens the practice section sheet. Null hides the row — the player
+     * passes one only, for the same reason as the tuner: practice is
+     * about the track playing, not about the song as a library item.
+     */
+    onOpenPractice: (() -> Unit)? = null,
+    /**
      * True while a lookup for this track's album/artist ids is still in
      * flight, so it isn't yet known whether "Open album" and "Open artist"
      * belong on this menu at all. Only the player ever opens a menu before
@@ -393,7 +399,7 @@ fun SongActionsMenu(
         // The player's own: about the track playing right now rather than
         // about the song as a thing in a library.
         if (showSleepTimer || onLyricsOffset != null || onAutomixOverview != null || onCopyLog != null ||
-            onOpenTuner != null
+            onOpenTuner != null || onOpenPractice != null
         ) {
             if (startsGroup()) IosMenuSeparator()
             if (showSleepTimer) {
@@ -420,6 +426,16 @@ fun SongActionsMenu(
                 ActionRow(
                     icon = SfIcons.MusicNote,
                     label = stringResource(R.string.tuner_metronome),
+                    accent = palette.accent,
+                    onClick = it,
+                )
+            }
+            // The practice section: every practice tool for the track
+            // playing, in its own section rather than a lyrics tab.
+            onOpenPractice?.let {
+                ActionRow(
+                    icon = SfIcons.Tune,
+                    label = stringResource(R.string.practice_section),
                     accent = palette.accent,
                     onClick = it,
                 )

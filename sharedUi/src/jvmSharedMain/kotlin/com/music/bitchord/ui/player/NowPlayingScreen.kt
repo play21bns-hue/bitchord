@@ -70,7 +70,9 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
@@ -919,13 +921,19 @@ fun NowPlayingScreen(
      * Practice mode asking for a slower speed (0.5×, 0.75×, 1×).
      *
      * The player already owns a speed control (AppSettings.playbackSpeed,
-     * applied to the ExoPlayer); the panel only asks, and the host
-     * applies it. Defaults to asking nobody, so the panel's speed
+     * applied to the ExoPlayer); the practice section only asks, and the
+     * host applies it. Defaults to asking nobody, so the section's speed
      * buttons stay inert until the host wires them.
      */
     onPracticeRateChange: (Float) -> Unit = {},
     /** The setlists, when the host wired them; null hides the lists. */
     setlistHost: SetlistHost? = null,
+    /** Whether the practice section sheet is up. Owned by the host. */
+    practiceOpen: Boolean = false,
+    /** The host opens or closes the practice section sheet. */
+    onPracticeOpenChange: (Boolean) -> Unit = {},
+    /** The microphone for the practice section's singer and recorder; null hides them. */
+    practiceMicHost: PracticeMicHost? = null,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
@@ -2006,6 +2014,31 @@ fun NowPlayingScreen(
                 onDismiss = onDismissLyricsOffset,
             )
         }
+        // The practice section: every practice tool for the song now
+        // playing, in its own sheet — not a tab inside the lyrics panel.
+        // Opened from the player's ⋯ menu; the mic and the recorder stop
+        // on dismiss, so neither listens behind the listener's back.
+        if (practiceOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { onPracticeOpenChange(false) },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.background,
+            ) {
+                PracticeSection(
+                    trackKey = song.videoId,
+                    title = song.title,
+                    artist = song.artist,
+                    lyrics = lyrics.orEmpty(),
+                    playhead = lyricsPlayhead,
+                    durationMs = durationMs,
+                    onSeekToMs = seekToLyric,
+                    onPracticeRate = onPracticeRateChange,
+                    setlistHost = setlistHost,
+                    micHost = practiceMicHost,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+                )
+            }
+        }
         lyricsShare?.let { request ->
             PlayerPlatform.host.LyricsShareSheet(
                 hazeState = playerHaze,
@@ -2684,9 +2717,6 @@ fun NowPlayingScreen(
                                     lyrics = lyrics.orEmpty(),
                                     playhead = lyricsPlayhead,
                                     durationMs = durationMs,
-                                    onSeekToMs = seekToLyric,
-                                    onPracticeRate = onPracticeRateChange,
-                                    setlistHost = setlistHost,
                                 ) {
                                     // [controlsOpen] is a constant `true`: that flag
                                     // exists because the portrait player hides its
@@ -4395,9 +4425,6 @@ fun NowPlayingScreen(
                                         lyrics = lyrics.orEmpty(),
                                         playhead = lyricsPlayhead,
                                         durationMs = durationMs,
-                                        onSeekToMs = seekToLyric,
-                                        onPracticeRate = onPracticeRateChange,
-                                        setlistHost = setlistHost,
                                     ) {
                                         LyricsPanel(
                                             lines = lyrics.orEmpty(),
