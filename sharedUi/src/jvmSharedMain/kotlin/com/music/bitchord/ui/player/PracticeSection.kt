@@ -62,6 +62,10 @@ internal object PracticeStrings {
     const val sequenceFollowHint = "El acorde que suena está marcado; el siguiente tiene borde."
     const val sequenceNoSheet = "Sin hoja para esta canción"
     const val sequenceNoChords = "Esta hoja no tiene acordes"
+    const val sheetTitle = "Acordes de la canción"
+    const val sheetHint = "La hoja completa: transponer, seguir y tocar un acorde para ver su diagrama."
+    const val toneTitle = "Tono"
+    const val toneHint = "La guitarra, los pedales y el ampli de esta canción."
     const val perfTitle = "Modo rendimiento"
     const val perfHint = "Apaga el blur y el movimiento del fondo. Para teléfonos de gama media."
     const val perfOn = "Activado"
@@ -152,11 +156,15 @@ private data class FollowSnapshot(
  * one organised place, opened from the player's ⋯ menu — not a tab inside
  * the lyrics panel, and never popping up when the lyrics are tapped.
  *
- * The blocks, in order: performance mode, the chord sequence, repeat one
- * section (slow it down, loop it), scales for soloing, the tuner and the
- * metronome, recording yourself, singing in tune, the setlists, and the
- * offline-chords note. They share one sheet load: the chords are fetched
- * once here and read by the blocks that need them.
+ * The blocks, in order: performance mode, the chord sequence, the full
+ * chord sheet, the tone recipe, repeat one section (slow it down, loop
+ * it), scales for soloing, the tuner and the metronome, recording
+ * yourself, singing in tune, the setlists, and the offline-chords note.
+ * The sequence, the scales and the practice mode share one sheet load:
+ * the chords are fetched once here and read by the blocks that need
+ * them. The full sheet keeps its own load — the same one the lyrics
+ * panel used to run — which reads the same on-disk cache, so the song
+ * is not fetched twice over the network.
  *
  * Performance: the playhead is polled every 250 ms, but the ticking state
  * lives in [rememberFollowSnapshot] and is only read inside the two small
@@ -361,6 +369,49 @@ internal fun PracticeSection(
                     }
                 }
             }
+        }
+
+        // The full chord sheet: transpose, follow, tap a chord for its
+        // diagram. A fixed height, so the sheet scrolls inside its own
+        // area instead of fighting the section's scroll.
+        item {
+            Spacer(Modifier.height(20.dp))
+            PracticeSubheading(PracticeStrings.sheetTitle)
+            Text(
+                text = PracticeStrings.sheetHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            ChordsPanel(
+                trackKey = trackKey,
+                title = title,
+                artist = artist,
+                active = true,
+                onScrollingChange = {},
+                modifier = Modifier.fillMaxWidth().height(520.dp),
+                lyrics = lyrics,
+                playhead = playhead,
+                durationMs = durationMs,
+            )
+        }
+
+        // The tone recipe for this song: guitar, pedals, amp.
+        item {
+            Spacer(Modifier.height(20.dp))
+            PracticeSubheading(PracticeStrings.toneTitle)
+            Text(
+                text = PracticeStrings.toneHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            TonePanel(
+                trackKey = trackKey,
+                title = title,
+                artist = artist,
+                modifier = Modifier.fillMaxWidth().height(360.dp),
+            )
         }
 
         // Repeat one section, slow it down, loop it.

@@ -1221,12 +1221,6 @@ fun NowPlayingScreen(
     var lyricsOpen by remember {
         mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
     }
-    // Which of the two sheets the open panel shows: the lyrics, or the
-    // chords for the track now playing. Lives beside [lyricsOpen] because
-    // the portrait toggles, the share glyph and the lyrics status line
-    // below all need to know which sheet is up, not just that a panel
-    // is open.
-    var playerSheetTab by remember { mutableStateOf(PlayerSheetTab.LYRICS) }
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -2715,15 +2709,7 @@ fun NowPlayingScreen(
                                 modifier = panelModifier,
                             ) { particleProgress ->
                                 LyricsChordsPanel(
-                                    tab = playerSheetTab,
-                                    onSelectTab = { playerSheetTab = it },
-                                    trackKey = song.videoId,
-                                    title = song.title,
-                                    artist = song.artist,
                                     modifier = Modifier.fillMaxSize(),
-                                    lyrics = lyrics.orEmpty(),
-                                    playhead = lyricsPlayhead,
-                                    durationMs = durationMs,
                                 ) {
                                     // [controlsOpen] is a constant `true`: that flag
                                     // exists because the portrait player hides its
@@ -4360,7 +4346,7 @@ fun NowPlayingScreen(
                                 // glyph is its menu. A pick in progress keeps its Close
                                 // whichever way the controls are.
                                 val lyricsShareGlyphVisible = lyricsOpen && collapseDone && lyricsShareEnabled &&
-                                    !lyrics.isNullOrEmpty() && playerSheetTab == PlayerSheetTab.LYRICS &&
+                                    !lyrics.isNullOrEmpty() &&
                                     (!lyricsControlsOpen || lyricPicker.picking)
                                 CircleGlyph(
                                     icon = when {
@@ -4421,17 +4407,7 @@ fun NowPlayingScreen(
                                         .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = 1f) else Modifier),
                                 ) { particleProgress ->
                                     LyricsChordsPanel(
-                                        tab = playerSheetTab,
-                                        onSelectTab = { playerSheetTab = it },
-                                        trackKey = song.videoId,
-                                        title = song.title,
-                                        artist = song.artist,
-                                        active = lyricsPanelVisible,
-                                        onScrollingChange = { lyricsScrolling = it },
                                         modifier = Modifier.fillMaxSize(),
-                                        lyrics = lyrics.orEmpty(),
-                                        playhead = lyricsPlayhead,
-                                        durationMs = durationMs,
                                     ) {
                                         LyricsPanel(
                                             lines = lyrics.orEmpty(),
@@ -4472,8 +4448,7 @@ fun NowPlayingScreen(
                             // The toggles belong to the lyrics: while the
                             // chords tab is up they would sit over a sheet
                             // they do nothing to.
-                            val translateShown = lyricsPanelVisible && lyricsControlsOpen &&
-                                playerSheetTab == PlayerSheetTab.LYRICS
+                            val translateShown = lyricsPanelVisible && lyricsControlsOpen
                             val translateFade by animateFloatAsState(
                                 targetValue = if (translateShown) 1f else 0f,
                                 animationSpec = tween(if (translateShown) 220 else 160),
@@ -4695,7 +4670,7 @@ fun NowPlayingScreen(
                                 .padding(vertical = 4.dp),
                         )
                     }
-                    if (lyricsOpen && playerSheetTab == PlayerSheetTab.LYRICS) {
+                    if (lyricsOpen) {
                         LyricsStatusWithChange(
                             status = lyricsTranslation.status,
                             onStatusClick = { showLyricsProviders = true },

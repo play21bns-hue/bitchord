@@ -59,118 +59,20 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Which of the three sheets the open player panel is showing. Practice
- * is not one of them any more: it lives in its own section, opened from
- * the player's ⋯ menu, so the lyrics panel never shows practice tools.
- */
-internal enum class PlayerSheetTab { LYRICS, CHORDS, TONE }
-
-/**
- * The lyrics panel with three more tabs beside it: the chords for this
- * song, the tone that makes it, and practice mode. Practice lives in
- * the chords panel's half — it shares its sheet load — and draws its
- * own content instead of the sheet. The tuner and metronome live in
- * their own sheet, opened from the player's ⋯ menu.
- *
- * The tab row sits at the top of the panel, so both layouts — the portrait
- * panel and the landscape column — get it from the same place, and the
- * lyrics panel itself is untouched: it is only ever drawn, or not, by the
- * tab. The lyrics toggles that float over the panel stay a lyrics thing:
- * the player hides them while the chords or tone tab is up.
+ * The lyrics panel: only the lyrics. The chords and the tone used to
+ * live here as tabs, but they moved to the Practice section — the one
+ * place for everything about learning and playing the song. The lyrics
+ * toggles that float over the panel stay a lyrics thing.
  */
 @Composable
 internal fun LyricsChordsPanel(
-    tab: PlayerSheetTab,
-    onSelectTab: (PlayerSheetTab) -> Unit,
-    trackKey: String,
-    title: String,
-    artist: String,
-    active: Boolean = true,
-    onScrollingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
-    /** The synced lyrics for this track, when the player has them. */
-    lyrics: List<LyricLine> = emptyList(),
-    /** The playhead the lyrics read — the chords follow the song through it. */
-    playhead: LyricPlayhead? = null,
-    /** The track's length, for the chord sheet's follow. */
-    durationMs: Long = 0L,
     lyricsContent: @Composable () -> Unit,
 ) {
     Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 4.dp),
-            // Start, not Center: a centred row wider than the screen
-            // scrolls its first tab out of reach.
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SheetTab(
-                label = stringResource(Res.string.lyrics_tab),
-                selected = tab == PlayerSheetTab.LYRICS,
-                onClick = { onSelectTab(PlayerSheetTab.LYRICS) },
-            )
-            Spacer(Modifier.width(32.dp))
-            SheetTab(
-                label = stringResource(Res.string.chords_tab),
-                selected = tab == PlayerSheetTab.CHORDS,
-                onClick = { onSelectTab(PlayerSheetTab.CHORDS) },
-            )
-            Spacer(Modifier.width(32.dp))
-            SheetTab(
-                label = stringResource(Res.string.tone_tab),
-                selected = tab == PlayerSheetTab.TONE,
-                onClick = { onSelectTab(PlayerSheetTab.TONE) },
-            )
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                PlayerSheetTab.LYRICS -> lyricsContent()
-                PlayerSheetTab.CHORDS -> ChordsPanel(
-                    trackKey = trackKey,
-                    title = title,
-                    artist = artist,
-                    active = active,
-                    onScrollingChange = onScrollingChange,
-                    lyrics = lyrics,
-                    playhead = playhead,
-                    durationMs = durationMs,
-                    modifier = Modifier.fillMaxSize(),
-                )
-
-                PlayerSheetTab.TONE -> TonePanel(
-                    trackKey = trackKey,
-                    title = title,
-                    artist = artist,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            lyricsContent()
         }
-    }
-}
-
-@Composable
-private fun SheetTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            ),
-            color = Color.White.copy(alpha = if (selected) 0.95f else 0.55f),
-            modifier = Modifier.clickable(onClick = onClick),
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier
-                .size(width = 24.dp, height = 2.dp)
-                .background(
-                    color = if (selected) Color.White else Color.Transparent,
-                    shape = RoundedCornerShape(1.dp),
-                ),
-        )
     }
 }
 

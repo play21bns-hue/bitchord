@@ -909,11 +909,17 @@ private fun ServiceCard(colors: List<Color>, trackKey: String, icon: ImageVector
             .clip(RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center,
     ) {
+        // Still on purpose, not animated: a grid of these cards each
+        // redrawing a blurred layer every frame was the lag from the
+        // first moment the app opened on mid-range phones. The radial
+        // blobs already read soft, so a still, unblurred gradient keeps
+        // the look for free.
         MeshGradientBackground(
             palette = palette,
             trackKey = trackKey,
-            continuous = true,
-            blurRadius = 24.dp,
+            continuous = false,
+            blurRadius = 0.dp,
+            animated = false,
         )
         Icon(
             imageVector = icon,
@@ -954,8 +960,9 @@ internal fun ShelfCard(
                     MeshGradientBackground(
                         palette = palette,
                         trackKey = "local:downloads",
-                        continuous = true,
-                        blurRadius = 24.dp,
+                        continuous = false,
+                        blurRadius = 0.dp,
+                        animated = false,
                     )
                     Icon(
                         imageVector = BitChordIcons.Download,
