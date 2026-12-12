@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +39,8 @@ import com.music.bitchord.data.chords.ChordsRepository
 import com.music.bitchord.data.chords.PracticeState
 import com.music.bitchord.data.chords.SetlistSong
 import com.music.bitchord.data.chords.SheetLine
-import com.music.bitchord.data.chords.activeSheetIndex
+import com.music.bitchord.data.chords.activeChordIndex
+import com.music.bitchord.data.chords.chordFollowTimes
 import com.music.bitchord.data.chords.loopBackTarget
 import com.music.bitchord.data.chords.matchSheetTimes
 import com.music.bitchord.data.chords.practiceSections
@@ -186,6 +188,8 @@ internal fun PracticeSection(
     onOpenTuner: (() -> Unit)? = null,
     onOpenMetronome: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
+    showHeader: Boolean = true,
 ) {
     var sheetState by remember(trackKey) { mutableStateOf<PracticeSheetState>(PracticeSheetState.Loading) }
     LaunchedEffect(trackKey) {
@@ -209,17 +213,37 @@ internal fun PracticeSection(
         if (sheet == null) emptyList()
         else matchSheetTimes(sheet.lines, lyrics)
     }
-    val followAvailable = followTimes.any { it != null }
+    // When each chord sounds, not just each line: the chords of a timed
+    // line are spread across its window by their column in the sheet, so
+    // the follow moves inside the line instead of holding the line's
+    // first chord until the next line starts.
+    val chordTimes = remember(sheet, followTimes, durationMs) {
+        if (sheet == null) emptyList()
+        else chordFollowTimes(sheet, followTimes, durationMs)
+    }
+    val followAvailable = chordTimes.any { it != null }
 
     // The full progression, consecutive repeats collapsed, computed once
     // per sheet — it never changes while the song plays.
     val sequence = remember(sheet) { chordSequence(sheet) }
-    // The live follow, polled like the chords panel does: the playhead
-    // ticks twice a second, and a quarter-second poll moves the current
-    // chord within a beat of the vocal. This section never reads it
-    // itself — only the sequence block and the singer do, inside their
-    // own items, so a tick recomposes those two blocks and nothing else.
-    val follow = rememberFollowSnapshot(sheet, followTimes, followAvailable, playhead)
+    // The live follow, on the lyrics' own frame clock rather than the
+    // raw playhead: the player reports its position twice a second, and
+    // a quarter-second poll of that moved the current chord up to half a
+    // second behind the audio. The clock steers between reports, so the
+    // chord changes where it sounds — and the poll is now a tenth of a
+    // second, so a change lands within a beat of it. This section never
+    // reads the follow itself — only the sequence block and the singer
+    // do, inside their own items, so a tick recomposes those two blocks
+    // and nothing else.
+    val followClock = if (playhead != null) {
+        rememberLyricClock(trackKey, playhead, isPlaying)
+    } else {
+        null
+    }
+    val followPositionMs = remember(followClock) {
+        followClock?.let { clock -> { clock.longValue } }
+    }
+    val follow = rememberFollowSnapshot(sheet, chordTimes, followAvailable, followClock, playhead)
 
     val firstChord = remember(sheet) {
         sheet?.lines?.firstNotNullOfOrNull { line ->
@@ -280,24 +304,28 @@ internal fun PracticeSection(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
     ) {
-        item {
-            Text(
-                text = PracticeStrings.sectionTitle,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-            )
-            Text(
-                text = "$title · $artist",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 2.dp),
-            )
-            Text(
-                text = PracticeStrings.sectionHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-            )
+        // The full-screen practice screen carries its own top bar with the
+        // title and the song, so the section's header is skipped there.
+        if (showHeader) {
+            item {
+                Text(
+                    text = PracticeStrings.sectionTitle,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                )
+                Text(
+                    text = "$title · $artist",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    text = PracticeStrings.sectionHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                )
+            }
         }
 
         // Performance mode first, so it is easy to find on a phone that lags.
@@ -393,6 +421,7 @@ internal fun PracticeSection(
                 lyrics = lyrics,
                 playhead = playhead,
                 durationMs = durationMs,
+                followPositionMs = followPositionMs,
             )
         }
 
@@ -639,27 +668,32 @@ private fun chordSequence(sheet: ChordSheet?): List<SequenceChord> {
 }
 
 /**
- * The live follow, polled every 250 ms like the chords panel does.
- * The state is created and written here, and only ever read inside the
- * two small blocks that need it (the sequence highlight and the
- * singer) — this holder never reads it, so a tick does not recompose
- * the section that hosts it.
+ * The live follow, polled every 100 ms on the lyrics' frame clock.
+ * The clock steers between the player's twice-a-second reports, so the
+ * position the follow reads is where the audio is, not where it was
+ * half a second ago. The state is created and written here, and only
+ * ever read inside the two small blocks that need it (the sequence
+ * highlight and the singer) — this holder never reads it, so a tick
+ * does not recompose the section that hosts it. The clock itself is
+ * read only inside this loop, never in composition, so its sixty
+ * frames a second do not recompose anything here.
  */
 @Composable
 private fun rememberFollowSnapshot(
     sheet: ChordSheet?,
-    followTimes: List<Long?>,
+    chordTimes: List<Long?>,
     followAvailable: Boolean,
+    followClock: MutableLongState?,
     playhead: LyricPlayhead?,
 ): State<FollowSnapshot> {
     val snapshot = remember(sheet, followAvailable) {
         mutableStateOf(FollowSnapshot(null, null, null, null))
     }
-    LaunchedEffect(sheet, followAvailable, followTimes, playhead) {
+    LaunchedEffect(sheet, followAvailable, chordTimes, followClock, playhead) {
         while (followAvailable) {
-            val active = playhead?.let { activeSheetIndex(followTimes, it.positionMs) }
-            snapshot.value = computeFollowSnapshot(sheet, active, followAvailable)
-            delay(250L)
+            val nowMs = followClock?.longValue ?: playhead?.positionMs
+            snapshot.value = computeFollowSnapshot(sheet, chordTimes, nowMs)
+            delay(100L)
         }
     }
     return snapshot
@@ -667,39 +701,34 @@ private fun rememberFollowSnapshot(
 
 /**
  * Which chord of the sequence is sounding now and which comes next.
- * The current chord is the first chord of the active line — a sheet
- * carries no timings inside a line, so the line is the finest grain
- * there is — and the next is the chord after it in the progression.
- * Without synced lyrics there is no active line, so both are null and
- * the sequence shows with no highlight instead of guessing.
+ * The current chord is the one whose estimated time has come — the
+ * chords of a line are spread across it by their column in the sheet,
+ * so the follow moves inside a line instead of holding the line's
+ * first chord until the next line starts. The next is the chord after
+ * it in the progression. Without synced lyrics there is no chord with
+ * a time, so both are null and the sequence shows with no highlight
+ * instead of guessing.
  */
 private fun computeFollowSnapshot(
     sheet: ChordSheet?,
-    activeIndex: Int?,
-    followAvailable: Boolean,
+    chordTimes: List<Long?>,
+    nowMs: Long?,
 ): FollowSnapshot {
-    if (sheet == null || !followAvailable) return FollowSnapshot(null, null, null, null)
+    if (sheet == null || nowMs == null) return FollowSnapshot(null, null, null, null)
+    val flatChords = sheet.lines.flatMap { line ->
+        (line as? SheetLine.ChordsAndLyric)?.chords?.map { it.chord } ?: emptyList()
+    }
+    if (flatChords.isEmpty()) return FollowSnapshot(null, null, null, null)
+    val currentFlatIdx = activeChordIndex(chordTimes, nowMs)
+        ?: return FollowSnapshot(null, null, null, null)
     val sequence = chordSequence(sheet)
     if (sequence.isEmpty()) return FollowSnapshot(null, null, null, null)
-    val flat = sheet.lines.flatMapIndexed { lineIndex, line ->
-        if (line is SheetLine.ChordsAndLyric) line.chords.map { lineIndex to it.chord }
-        else emptyList()
-    }
-    if (flat.isEmpty()) return FollowSnapshot(null, null, null, null)
-    val currentFlatIdx = when {
-        activeIndex == null -> 0
-        else -> {
-            val atActive = flat.indexOfFirst { it.first == activeIndex }
-            if (atActive >= 0) atActive
-            else flat.indexOfLast { it.first < activeIndex }.coerceAtLeast(0)
-        }
-    }
     // The sequence entry sounding now: the last one whose first
     // occurrence is at or before the chord playing now.
     val currentSeq = sequence.indexOfLast { it.flatIndex <= currentFlatIdx }.coerceAtLeast(0)
     val nextSeq = (currentSeq + 1).takeIf { it < sequence.size }
     return FollowSnapshot(
-        currentChord = sequence.getOrNull(currentSeq)?.chord,
+        currentChord = flatChords.getOrNull(currentFlatIdx),
         nextChord = sequence.getOrNull(currentSeq + 1)?.chord,
         currentSeqIndex = currentSeq,
         nextSeqIndex = nextSeq,

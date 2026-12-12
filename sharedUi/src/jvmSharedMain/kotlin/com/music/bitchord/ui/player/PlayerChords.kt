@@ -243,6 +243,8 @@ internal fun ChordsPanel(
     lyrics: List<LyricLine> = emptyList(),
     playhead: LyricPlayhead? = null,
     durationMs: Long = 0L,
+    /** The lyrics' frame clock, when the caller runs one — the line then moves where the audio is. */
+    followPositionMs: (() -> Long)? = null,
 ) {
     var state by remember(trackKey) { mutableStateOf<ChordsUiState>(ChordsUiState.Loading) }
     var transpose by remember(trackKey) { mutableIntStateOf(0) }
@@ -290,13 +292,16 @@ internal fun ChordsPanel(
     }
 
     // The playhead is read about twice a second, which is coarse for a
-    // sweeping highlight and plenty for a line: sample it on a short poll
-    // and the active line moves within a quarter of a second of the vocal.
-    // Paused, the line stays where the song stopped; a seek jumps it.
-    LaunchedEffect(follow, active, followTimes, playhead) {
+    // highlight that has to keep up with a singer: sample the lyrics'
+    // frame clock on a short poll instead, when the caller runs one, and
+    // the active line moves where the vocal is rather than half a second
+    // behind it. Paused, the line stays where the song stopped; a seek
+    // jumps it.
+    LaunchedEffect(follow, active, followTimes, playhead, followPositionMs) {
         while (follow && active) {
-            activeIndex = playhead?.let { activeSheetIndex(followTimes, it.positionMs) }
-            delay(250L)
+            val nowMs = followPositionMs?.invoke() ?: playhead?.positionMs
+            activeIndex = nowMs?.let { activeSheetIndex(followTimes, it) }
+            delay(100L)
         }
     }
     // The sheet lowers itself to the line being sung, the same way the
