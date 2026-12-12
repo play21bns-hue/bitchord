@@ -2745,6 +2745,23 @@ private fun BitChordApp(
                 tunerInitialTab = TunerTab.METRONOME
                 tunerOpen = true
             },
+            // Changing the song from inside practice: search YouTube Music
+            // for songs and play the one picked, as a one-off like a search
+            // hit — the practice screen stays up and reloads for the new
+            // track.
+            onSearchPracticeSongs = { query ->
+                YtMusicRepository.search(query, SearchFilter.SONGS).getOrNull()
+                    ?.mapNotNull { result ->
+                        when (result) {
+                            is SearchResult.TopTrack -> result.song
+                            is SearchResult.Track -> result.song
+                            else -> null
+                        }
+                    } ?: emptyList()
+            },
+            onPlayPracticeSong = { song ->
+                playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
+            },
             practiceMicHost = practiceMicHost,
             onSeekFraction = { fraction ->
                 controller?.let { player ->

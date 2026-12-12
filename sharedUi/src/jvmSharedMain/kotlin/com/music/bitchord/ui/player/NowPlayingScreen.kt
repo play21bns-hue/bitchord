@@ -71,9 +71,9 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
@@ -937,6 +937,14 @@ fun NowPlayingScreen(
     onOpenTuner: (() -> Unit)? = null,
     /** The practice section's metronome entry: the host opens the tuner sheet on its metronome tab. */
     onOpenMetronome: (() -> Unit)? = null,
+    /**
+     * Search songs from inside practice, for changing the song without
+     * leaving it. Null hides the search: the screen still works, it just
+     * cannot change songs on its own.
+     */
+    onSearchPracticeSongs: (suspend (String) -> List<Song>)? = null,
+    /** Play a song picked in practice's search. Null hides the search. */
+    onPlayPracticeSong: ((Song) -> Unit)? = null,
     /** The microphone for the practice section's singer and recorder; null hides them. */
     practiceMicHost: PracticeMicHost? = null,
     onToggleShuffle: () -> Unit,
@@ -2013,30 +2021,35 @@ fun NowPlayingScreen(
                 onDismiss = onDismissLyricsOffset,
             )
         }
-        // The practice section: every practice tool for the song now
-        // playing, in its own sheet — not a tab inside the lyrics panel.
-        // Opened from the player's ⋯ menu; the mic and the recorder stop
-        // on dismiss, so neither listens behind the listener's back.
+        // Practice as its own screen: full screen, its own top bar, its
+        // own song search — not a tab inside the lyrics panel and not a
+        // sheet hanging off the player. Opened from the player's ⋯ menu;
+        // the mic and the recorder stop on dismiss, so neither listens
+        // behind the listener's back. The song can change from inside it
+        // and the screen reloads for the new track while it stays up.
         if (practiceOpen) {
-            ModalBottomSheet(
+            Dialog(
                 onDismissRequest = { onPracticeOpenChange(false) },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = MaterialTheme.colorScheme.background,
+                properties = DialogProperties(usePlatformDefaultWidth = false),
             ) {
-                PracticeSection(
+                PracticeScreen(
                     trackKey = song.videoId,
                     title = song.title,
                     artist = song.artist,
                     lyrics = lyrics.orEmpty(),
                     playhead = lyricsPlayhead,
                     durationMs = durationMs,
+                    isPlaying = isPlaying,
                     onSeekToMs = seekToLyric,
                     onPracticeRate = onPracticeRateChange,
                     setlistHost = setlistHost,
                     micHost = practiceMicHost,
                     onOpenTuner = onOpenTuner,
                     onOpenMetronome = onOpenMetronome,
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+                    onSearchSongs = onSearchPracticeSongs,
+                    onPlaySong = onPlayPracticeSong,
+                    onClose = { onPracticeOpenChange(false) },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }
