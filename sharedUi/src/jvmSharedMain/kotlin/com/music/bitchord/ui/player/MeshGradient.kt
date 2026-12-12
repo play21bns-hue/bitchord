@@ -100,11 +100,12 @@ fun MeshGradientBackground(
      * a small surface needs proportionally less, or the four colours blend into
      * one wash before they reach its edges.
      *
-     * 32dp, not 64dp: the full-screen blur at 64dp dropped frames on
+     * 0dp, not 32dp: the full-screen blur at 32dp still dropped frames on
      * mid-range phones (Redmi Note 13, Adreno 610), and the radial falloff
-     * already reads soft, so the look survives the smaller radius.
+     * already reads soft, so the look survives without the blur pass at
+     * all. A caller that wants the smear back passes a radius explicitly.
      */
-    blurRadius: Dp = 32.dp,
+    blurRadius: Dp = 0.dp,
     /**
      * Off for a surface that should read as a still image: colours snap
      * straight to target instead of crossfading, and the blobs never drift
@@ -135,7 +136,7 @@ fun MeshGradientBackground(
 @Composable
 internal fun MeshGradientBackground(
     palette: MeshPalette, modifier: Modifier, trackKey: Any?, driftMillis: Int = 8_000,
-    continuous: Boolean = false, blurRadius: Dp = 32.dp, animated: Boolean = true,
+    continuous: Boolean = false, blurRadius: Dp = 0.dp, animated: Boolean = true,
     colorFadeMillis: Int = 1400, paused: Boolean = false, mix: AutoMixAmbientMix?,
     snapKey: Any?, settled: Boolean, currentIsOutgoing: Boolean,
     directStill: Boolean = false,
@@ -219,8 +220,9 @@ internal fun MeshGradientBackground(
             // Performance mode ("reduce animation") drops the blur as well as
             // the drift: a full-screen blur is the expensive half of this
             // backdrop on a mid-range phone, and the flat colours still read
-            // as the song's palette without it.
-            .then(if (reduceAnimation) Modifier else Modifier.blur(blurRadius)),
+            // as the song's palette without it. A zero radius skips the blur
+            // the same way, so the default costs no blur pass at all.
+            .then(if (reduceAnimation || blurRadius <= 0.dp) Modifier else Modifier.blur(blurRadius)),
     ) {
         val drift = phase.value
 
