@@ -5,8 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -224,8 +225,14 @@ internal fun PracticeSection(
     val followAvailable = chordTimes.any { it != null }
 
     // The full progression, consecutive repeats collapsed, computed once
-    // per sheet — it never changes while the song plays.
+    // per sheet — it never changes while the song plays. The flat chord
+    // list too: the follow used to rebuild both every tenth of a second.
     val sequence = remember(sheet) { chordSequence(sheet) }
+    val flatChords = remember(sheet) {
+        sheet?.lines?.flatMap { line ->
+            (line as? SheetLine.ChordsAndLyric)?.chords?.map { it.chord } ?: emptyList()
+        } ?: emptyList()
+    }
     // The live follow, on the lyrics' own frame clock rather than the
     // raw playhead: the player reports its position twice a second, and
     // a quarter-second poll of that moved the current chord up to half a
@@ -243,7 +250,9 @@ internal fun PracticeSection(
     val followPositionMs = remember(followClock) {
         followClock?.let { clock -> { clock.longValue } }
     }
-    val follow = rememberFollowSnapshot(sheet, chordTimes, followAvailable, followClock, playhead)
+    val follow = rememberFollowSnapshot(
+        sheet, chordTimes, followAvailable, followClock, playhead, sequence, flatChords,
+    )
 
     val firstChord = remember(sheet) {
         sheet?.lines?.firstNotNullOfOrNull { line ->
@@ -595,12 +604,18 @@ private fun PracticeToolRow(label: String, onClick: () -> Unit) {
 }
 
 /**
- * The progression as a flowing row of chips: the chord sounding now
+ * The progression as a lazy grid of chips: the chord sounding now
  * filled in the accent colour, the next one with an accent border, the
  * rest plain. No timing, no highlight — the sequence still reads, which
  * is the point: a song without synced lyrics still has a progression.
+ *
+ * Lazy on purpose: the old flowing row composed all sixty-odd chips at
+ * once, and every follow tick recomposed them again. The grid only
+ * composes the rows on screen, and each chip is its own skippable
+ * composable — a tick re-renders the two chips that changed, not the
+ * grid. The grid scrolls inside a fixed height instead of fighting the
+ * section's scroll.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChordSequence(
     sequence: List<SequenceChord>,
@@ -608,39 +623,55 @@ private fun ChordSequence(
     nextIndex: Int?,
     modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(48.dp),
+        modifier = modifier.fillMaxWidth().height(280.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
     ) {
-        sequence.forEachIndexed { index, entry ->
-            val isCurrent = index == currentIndex
-            val isNext = index == nextIndex
-            Box(
-                modifier = Modifier
-                    .background(
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary
-                        else Color.White.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(8.dp),
-                    )
-                    .then(
-                        if (isNext) Modifier.border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(8.dp),
-                        ) else Modifier,
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = entry.chord,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    ),
-                    color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.9f),
-                )
-            }
+        items(
+            count = sequence.size,
+            key = { it },
+        ) { index ->
+            val entry = sequence[index]
+            ChordChip(
+                chord = entry.chord,
+                isCurrent = index == currentIndex,
+                isNext = index == nextIndex,
+            )
         }
+    }
+}
+
+/** One chip of the progression: only its own highlight can re-render it. */
+@Composable
+private fun ChordChip(chord: String, isCurrent: Boolean, isNext: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isCurrent) MaterialTheme.colorScheme.primary
+                else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(8.dp),
+            )
+            .then(
+                if (isNext) Modifier.border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(8.dp),
+                ) else Modifier,
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = chord,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+            ),
+            color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.9f),
+            maxLines = 1,
+        )
     }
 }
 
@@ -685,6 +716,8 @@ private fun rememberFollowSnapshot(
     followAvailable: Boolean,
     followClock: MutableLongState?,
     playhead: LyricPlayhead?,
+    sequence: List<SequenceChord>,
+    flatChords: List<String>,
 ): State<FollowSnapshot> {
     val snapshot = remember(sheet, followAvailable) {
         mutableStateOf(FollowSnapshot(null, null, null, null))
@@ -692,7 +725,7 @@ private fun rememberFollowSnapshot(
     LaunchedEffect(sheet, followAvailable, chordTimes, followClock, playhead) {
         while (followAvailable) {
             val nowMs = followClock?.longValue ?: playhead?.positionMs
-            snapshot.value = computeFollowSnapshot(sheet, chordTimes, nowMs)
+            snapshot.value = computeFollowSnapshot(sheet, chordTimes, nowMs, sequence, flatChords)
             delay(100L)
         }
     }
@@ -713,15 +746,13 @@ private fun computeFollowSnapshot(
     sheet: ChordSheet?,
     chordTimes: List<Long?>,
     nowMs: Long?,
+    sequence: List<SequenceChord>,
+    flatChords: List<String>,
 ): FollowSnapshot {
     if (sheet == null || nowMs == null) return FollowSnapshot(null, null, null, null)
-    val flatChords = sheet.lines.flatMap { line ->
-        (line as? SheetLine.ChordsAndLyric)?.chords?.map { it.chord } ?: emptyList()
-    }
     if (flatChords.isEmpty()) return FollowSnapshot(null, null, null, null)
     val currentFlatIdx = activeChordIndex(chordTimes, nowMs)
         ?: return FollowSnapshot(null, null, null, null)
-    val sequence = chordSequence(sheet)
     if (sequence.isEmpty()) return FollowSnapshot(null, null, null, null)
     // The sequence entry sounding now: the last one whose first
     // occurrence is at or before the chord playing now.
