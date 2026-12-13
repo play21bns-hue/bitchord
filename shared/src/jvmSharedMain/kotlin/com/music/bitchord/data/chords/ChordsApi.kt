@@ -236,7 +236,7 @@ object ChordsRepository {
      * `tab` sheets count — a tab whose sheet actually has chords is
      * a chord sheet the catalogue mislabelled.
      */
-    internal fun rankedHits(
+    private fun rankedHits(
         candidates: List<SearchHit>,
         want: String,
         wantArtist: String,
