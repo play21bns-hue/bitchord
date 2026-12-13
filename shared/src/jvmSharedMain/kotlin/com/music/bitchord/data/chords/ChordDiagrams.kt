@@ -464,6 +464,36 @@ fun findChordDiagram(chordName: String): ChordFingering? {
 }
 
 /**
+ * A chord's diagram from the sheet's own fingering head, for chords
+ * the diagram table does not know — slash chords like A/E, whose
+ * fingering the sheet prints (077650) but the table never filed.
+ * The name is un-transposed first (the chips show the transposed
+ * chord), then the frets move up by the transposition, so the shape
+ * sounds what is shown. A sheet gives no finger numbers, so the dots
+ * carry none; the frets are the sheet's own, never invented. Null
+ * when the sheet has no fingering for the chord, or the shape would
+ * fall off the neck.
+ */
+fun fingeringFromSheet(sheet: ChordSheet, chordName: String, transpose: Int = 0): ChordFingering? {
+    val compact = chordName.replace(" ", "")
+    if (compact.isEmpty()) return null
+    val sheetName = transposeChord(compact, -transpose)
+    val frets = sheet.fingerings[sheetName]
+        ?: sheet.fingerings.entries.firstOrNull { it.key.equals(sheetName, ignoreCase = true) }?.value
+        ?: return null
+    val shifted = frets.map { fret -> if (fret < 0) -1 else fret + transpose }
+    if (shifted.any { it < -1 || it > 15 }) return null
+    val baseFret = shifted.filter { it > 0 }.minOrNull() ?: 1
+    return ChordFingering(
+        name = compact,
+        frets = shifted,
+        fingers = List(6) { 0 },
+        barreFret = null,
+        baseFret = baseFret,
+    )
+}
+
+/**
  * The pitch classes (0 = C, 11 = B) of a chord's tones, for the singer
  * and the scale viewer: the notes that belong to the chord. A slash bass
  * adds its own note. Null when the name is not a chord this table reads —

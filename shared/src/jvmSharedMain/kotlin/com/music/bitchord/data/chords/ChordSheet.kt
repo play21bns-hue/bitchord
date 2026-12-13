@@ -18,6 +18,14 @@ data class ChordSheet(
     val artist: String,
     val sourceUrl: String,
     val lines: List<SheetLine>,
+    /**
+     * The fingerings the sheet prints at its head ("[ch]A/E[/ch] 077650"):
+     * chord name to frets, low E first, -1 muted. A sheet already knows
+     * how its slash chords are played — the diagram table does not — so
+     * the diagram falls back to these instead of saying the chord has
+     * no diagram. The head lines stay in [lines]; this only reads them.
+     */
+    val fingerings: Map<String, List<Int>> = emptyMap(),
 )
 
 /** One chord in a row, at its column. */
@@ -135,7 +143,8 @@ fun buildChordRow(chords: List<ChordAt>, semitones: Int): String {
  * A whole sheet transposed by [semitones]: every chord token moves,
  * headers and blanks stay. Used for a sheet written for a capo — a
  * capo N sheet sounds N semitones above what is written, so moving
- * the chords up by N is what the audio plays.
+ * the chords up by N is what the audio plays. The head fingerings move
+ * with the chords, so a diagram drawn from them still sounds right.
  */
 fun transposeSheet(sheet: ChordSheet, semitones: Int): ChordSheet {
     if (semitones.mod(12) == 0) return sheet
@@ -146,7 +155,50 @@ fun transposeSheet(sheet: ChordSheet, semitones: Int): ChordSheet {
                 chords = line.chords.map { it.copy(chord = transposeChord(it.chord, semitones)) },
             )
         },
+        fingerings = transposeFingerings(sheet.fingerings, semitones),
     )
+}
+
+/** The head fingerings moved up by [semitones]: names and frets move together. */
+private fun transposeFingerings(
+    fingerings: Map<String, List<Int>>,
+    semitones: Int,
+): Map<String, List<Int>> {
+    if (fingerings.isEmpty()) return fingerings
+    val out = mutableMapOf<String, List<Int>>()
+    for ((name, frets) in fingerings) {
+        // A fingering that would fall off the neck is dropped rather
+        // than drawn wrong; a capo only ever moves shapes up, so this
+        // is the transpose-down edge, not the common one.
+        val shifted = frets.map { fret -> if (fret < 0) -1 else fret + semitones }
+        if (shifted.any { it < 0 || it > 15 }) continue
+        out[transposeChord(name, semitones)] = shifted
+    }
+    return out
+}
+
+private val FINGERING = Regex("""^[0-9xX]{6}$""")
+
+/**
+ * The fingerings a sheet prints at its head: one chord and a
+ * six-character fingering, low E first, x muted — "[ch]A/E[/ch] 077650".
+ * Only the head is read (the first lines), and only a line that is
+ * exactly one chord plus a fingering counts, so a lyric that happens
+ * to look like digits cannot misfire.
+ */
+fun extractSheetFingerings(lines: List<SheetLine>): Map<String, List<Int>> {
+    val out = mutableMapOf<String, List<Int>>()
+    for (line in lines.take(12)) {
+        if (line !is SheetLine.ChordsAndLyric) continue
+        if (line.chords.size != 1) continue
+        val fingering = line.lyric.trim()
+        if (!FINGERING.matches(fingering)) continue
+        val frets = fingering.map { ch ->
+            if (ch == 'x' || ch == 'X') -1 else ch.digitToInt()
+        }
+        out[line.chords[0].chord.replace(" ", "")] = frets
+    }
+    return out
 }
 
 private val SHARPS = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")

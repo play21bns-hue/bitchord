@@ -92,4 +92,56 @@ class ChordSheetTest {
         assertEquals("un poco de miel", line.lyric)
         assertTrue(lines.none { (it as? SheetLine.ChordsAndLyric)?.lyric?.contains("[/tab]") == true })
     }
+
+    @Test
+    fun `the fingering head is read off the sheet`() {
+        // The head of Hombre Al Agua, as the catalogue prints it.
+        val content = "[ch]E[/ch]       022100\n" +
+            "[ch]Em7[/ch]     055430\n" +
+            "[ch]A/E[/ch]     077650\n" +
+            "[ch]Cadd9[/ch]   x32030\n" +
+            "\n" +
+            "[Intro]\n" +
+            "[ch]E[/ch]  [ch]Em7[/ch]  [ch]A/E[/ch]  x2,  [ch]E[/ch]"
+        val fingerings = extractSheetFingerings(parseChordContent(content))
+        assertEquals(
+            mapOf(
+                "E" to listOf(0, 2, 2, 1, 0, 0),
+                "Em7" to listOf(0, 5, 5, 4, 3, 0),
+                "A/E" to listOf(0, 7, 7, 6, 5, 0),
+                "Cadd9" to listOf(-1, 3, 2, 0, 3, 0),
+            ),
+            fingerings,
+        )
+    }
+
+    @Test
+    fun `a slash chord the table does not know draws from the sheet`() {
+        val sheet = ChordSheet(
+            title = "Hombre Al Agua",
+            artist = "Soda Stereo",
+            sourceUrl = "",
+            lines = emptyList(),
+            fingerings = mapOf("A/E" to listOf(0, 7, 7, 6, 5, 0)),
+        )
+        val fingering = fingeringFromSheet(sheet, "A/E")!!
+        assertEquals(listOf(0, 7, 7, 6, 5, 0), fingering.frets)
+        assertEquals(5, fingering.baseFret)
+        assertEquals("A/E", fingering.name)
+    }
+
+    @Test
+    fun `a sheet fingering follows the transposition`() {
+        val sheet = ChordSheet(
+            title = "Hombre Al Agua",
+            artist = "Soda Stereo",
+            sourceUrl = "",
+            lines = emptyList(),
+            fingerings = mapOf("A/E" to listOf(0, 7, 7, 6, 5, 0)),
+        )
+        // The chip shows B/F# at +2; the sheet's A/E shape moves up with it.
+        val fingering = fingeringFromSheet(sheet, "B/F#", 2)!!
+        assertEquals(listOf(2, 9, 9, 8, 7, 2), fingering.frets)
+        assertEquals(2, fingering.baseFret)
+    }
 }

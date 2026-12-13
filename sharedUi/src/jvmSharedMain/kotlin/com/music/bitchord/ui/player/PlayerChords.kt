@@ -51,6 +51,7 @@ import com.music.bitchord.data.chords.SheetLine
 import com.music.bitchord.data.chords.activeSheetIndex
 import com.music.bitchord.data.chords.buildChordRow
 import com.music.bitchord.data.chords.findChordDiagram
+import com.music.bitchord.data.chords.fingeringFromSheet
 import com.music.bitchord.data.chords.findToneRecipe
 import com.music.bitchord.data.chords.matchSheetTimes
 import com.music.bitchord.data.chords.transposeChord
@@ -437,9 +438,16 @@ internal fun ChordsPanel(
         }
         val diagram = diagramChord
         if (diagram != null) {
+            // The table first; the sheet's own fingering head second —
+            // a slash chord like A/E is not in the table, but the sheet
+            // prints how it is played (077650).
+            val sheet = (state as? ChordsUiState.Loaded)?.sheet
             ChordDiagramOverlay(
                 chordName = diagram,
-                fingering = remember(diagram) { findChordDiagram(diagram) },
+                fingering = remember(diagram, sheet, transpose) {
+                    findChordDiagram(diagram)
+                        ?: sheet?.let { fingeringFromSheet(it, diagram, transpose) }
+                },
                 onDismiss = { diagramChord = null },
                 modifier = Modifier.fillMaxSize(),
             )

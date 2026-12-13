@@ -10,31 +10,37 @@ class ChordsApiTest {
     fun `remaster packaging comes off the title`() {
         assertEquals(
             "De Música Ligera",
-            ChordsRepository.cleanRemaster("De Música Ligera (Remasterizado 2007)"),
+            ChordsRepository.cleanTitlePackaging("De Música Ligera (Remasterizado 2007)"),
         )
         assertEquals(
             "En La Ciudad De La Furia",
-            ChordsRepository.cleanRemaster("En La Ciudad De La Furia (Remastered)"),
+            ChordsRepository.cleanTitlePackaging("En La Ciudad De La Furia (Remastered)"),
         )
         assertEquals(
             "De Música Ligera",
-            ChordsRepository.cleanRemaster("De Música Ligera - Remasterizado 2007"),
+            ChordsRepository.cleanTitlePackaging("De Música Ligera - Remasterizado 2007"),
         )
         assertEquals(
             "De Música Ligera",
-            ChordsRepository.cleanRemaster("De Música Ligera [Remaster 2011]"),
+            ChordsRepository.cleanTitlePackaging("De Música Ligera [Remaster 2011]"),
         )
     }
 
     @Test
-    fun `a live or acoustic version keeps its brackets`() {
+    fun `any bracketed packaging comes off the title`() {
+        // A tour bracket is packaging too: En Remolinos with it
+        // returns nothing from the catalogue, without it two sheets.
         assertEquals(
-            "Someday (Live)",
-            ChordsRepository.cleanRemaster("Someday (Live)"),
+            "En Remolinos",
+            ChordsRepository.cleanTitlePackaging("En Remolinos (Me Verás Volver Gira 2007)"),
         )
         assertEquals(
-            "Someday (Acoustic)",
-            ChordsRepository.cleanRemaster("Someday (Acoustic)"),
+            "Someday",
+            ChordsRepository.cleanTitlePackaging("Someday (Live)"),
+        )
+        assertEquals(
+            "Someday",
+            ChordsRepository.cleanTitlePackaging("Someday (Acoustic)"),
         )
     }
 

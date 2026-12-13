@@ -108,11 +108,13 @@ object ChordsRepository {
         val cached = runCatching { json.decodeFromString<CachedSheet>(body) }.getOrNull()
             ?: return null
         if (cached.content.isBlank()) return null
+        val lines = parseChordContent(cached.content)
         val parsed = ChordSheet(
             title = cached.title,
             artist = cached.artist,
             sourceUrl = cached.sourceUrl,
-            lines = parseChordContent(cached.content),
+            lines = lines,
+            fingerings = extractSheetFingerings(lines),
         )
         // A sheet stored before the capo fix still comes back in tune:
         // the raw text is the source of truth, so the capo is read off
@@ -172,7 +174,7 @@ object ChordsRepository {
         val want = normalizeForMatch(title.forLyricsSearch())
         if (want.isBlank()) return null
         val wantArtist = normalizeTitle(artist.artistForLyricsSearch())
-        val cleanTitle = cleanRemaster(title.forLyricsSearch())
+        val cleanTitle = cleanTitlePackaging(title.forLyricsSearch())
 
         // The artist search first: the catalogue as the API files it.
         val artistHits = rankedHits(
@@ -290,11 +292,13 @@ object ChordsRepository {
         val sheet = runCatching { json.decodeFromString<SheetResponse>(sheetBody) }.getOrNull()
             ?: return null
         if (sheet.content.isBlank()) return null
+        val lines = parseChordContent(sheet.content)
         return ChordSheet(
             title = sheet.song,
             artist = sheet.artist,
             sourceUrl = sheet.url,
-            lines = parseChordContent(sheet.content),
+            lines = lines,
+            fingerings = extractSheetFingerings(lines),
         ) to sheet.content
     }
 
@@ -319,25 +323,25 @@ object ChordsRepository {
     private val CAPO = Regex("""\bcapo\s+(\d+)\b""", RegexOption.IGNORE_CASE)
 
     /**
-     * A title without its remaster packaging, for searching and
-     * matching: "(Remasterizado 2007)", "(Remastered)", " - Remaster..."
-     * are how an upload was labelled, not a different song — and the
-     * catalogue files the song without them, so asking with them
-     * misses. Anything else in brackets stays: "(Live)" or "(Acoustic)"
-     * names a different recording.
+     * A title without its packaging, for searching and matching: the
+     * catalogue files the song bare, and an upload's brackets name the
+     * edition, not a different song — "(Remasterizado 2007)",
+     * "(Remastered)", "(Me Verás Volver Gira 2007)". Asking with them
+     * misses: En Remolinos with its tour bracket returns nothing,
+     * without it two sheets. A " - Remaster..." suffix comes off too.
      */
-    internal fun cleanRemaster(title: String): String {
-        val stripped = REMASTER_PAREN.replace(title, " ")
+    internal fun cleanTitlePackaging(title: String): String {
+        val stripped = ANY_PAREN.replace(title, " ")
             .let { REMASTER_SUFFIX.replace(it, " ") }
         return stripped.replace(Regex("""\s+"""), " ").trim().ifBlank { title.trim() }
     }
 
-    private val REMASTER_PAREN =
-        Regex("""\s*[(\[][^)\]]*remaster[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+    private val ANY_PAREN =
+        Regex("""\s*[(\[][^)\]]*[)\]]""")
     private val REMASTER_SUFFIX = Regex("""\s*[-–—]\s*remaster.*$""", RegexOption.IGNORE_CASE)
 
-    /** A title as the catalogue spells it, remaster packaging off. */
-    internal fun normalizeForMatch(title: String): String = normalizeTitle(cleanRemaster(title))
+    /** A title as the catalogue spells it, packaging off. */
+    internal fun normalizeForMatch(title: String): String = normalizeTitle(cleanTitlePackaging(title))
 
     /**
      * A title as the catalogue spells it: lowercased, accents off, punctuation
