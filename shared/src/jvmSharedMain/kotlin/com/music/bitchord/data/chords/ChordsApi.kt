@@ -86,12 +86,12 @@ object ChordsRepository {
         val found = withContext(Dispatchers.IO) { lookup(title, artist) }
         if (found != null) {
             misses.remove(videoId)
-            cache[videoId] = found.first
-            writeDisk(videoId, found.first, found.second)
+            cache[videoId] = found.result
+            writeDisk(videoId, found.result, found.content)
         } else {
             misses.add(videoId)
         }
-        return found?.first
+        return found?.result
     }
 
     /** True when this track's sheet is kept on disk and opens without internet. */
@@ -108,15 +108,18 @@ object ChordsRepository {
         val cached = runCatching { json.decodeFromString<CachedSheet>(body) }.getOrNull()
             ?: return null
         if (cached.content.isBlank()) return null
-        return Result(
-            sheet = ChordSheet(
-                title = cached.title,
-                artist = cached.artist,
-                sourceUrl = cached.sourceUrl,
-                lines = parseChordContent(cached.content),
-            ),
-            tabId = cached.tabId,
+        val parsed = ChordSheet(
+            title = cached.title,
+            artist = cached.artist,
+            sourceUrl = cached.sourceUrl,
+            lines = parseChordContent(cached.content),
         )
+        // A sheet stored before the capo fix still comes back in tune:
+        // the raw text is the source of truth, so the capo is read off
+        // it again here instead of trusting a stored flag.
+        val capo = detectCapo(cached.content)
+        val sheet = if (capo > 0) transposeSheet(parsed, capo) else parsed
+        return Result(sheet = sheet, tabId = cached.tabId)
     }
 
     /** Keeps a fetched sheet on disk for the next visit without internet. Failures are silent. */
@@ -142,51 +145,199 @@ object ChordsRepository {
         videoId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.takeIf { it.isNotEmpty() }
             ?.plus(".json") ?: "sheet.json"
 
-    private fun lookup(title: String, artist: String): Pair<Result, String>? {
-        val searchArtist = artist.artistForLyricsSearch()
-        val body = chordsGet("$SEARCH_BASE?q=${URLEncoder.encode(searchArtist, "UTF-8")}")
-            ?: return null
-        val response = runCatching { json.decodeFromString<SearchResponse>(body) }.getOrNull()
-            ?: return null
-        val want = normalizeTitle(title.forLyricsSearch())
+    /**
+     * A sheet lookup: the result, the raw sheet text it was parsed from,
+     * and the capo the sheet was written for (0 when it is already in
+     * real pitch). The raw text is what goes on disk; the capo is
+     * re-applied when the cached sheet is read back.
+     */
+    private data class Lookup(val result: Result, val content: String, val capo: Int)
+
+    /** A fetched sheet that has chords, and the capo it was written for. */
+    private data class CapoSheet(
+        val sheet: ChordSheet,
+        val content: String,
+        val capo: Int,
+        val tabId: Int,
+        val rating: Double,
+    )
+
+    private sealed interface Pick {
+        data class Found(val result: Result, val content: String) : Pick
+        data class Capo(val capo: CapoSheet) : Pick
+        data object None : Pick
+    }
+
+    private fun lookup(title: String, artist: String): Lookup? {
+        val want = normalizeForMatch(title.forLyricsSearch())
         if (want.isBlank()) return null
-        val chordsOnly = response.results.filter { it.content_type == "chord" }
-        val hit = bestHit(chordsOnly, want) ?: return null
+        val wantArtist = normalizeTitle(artist.artistForLyricsSearch())
+        val cleanTitle = cleanRemaster(title.forLyricsSearch())
+
+        // The artist search first: the catalogue as the API files it.
+        val artistHits = rankedHits(
+            search(artist.artistForLyricsSearch()),
+            want, wantArtist, requireArtist = false,
+        )
+        var bestCapo: CapoSheet? = null
+        when (val pick = pickSheet(artistHits, 3)) {
+            is Pick.Found -> return Lookup(pick.result, pick.content, 0)
+            is Pick.Capo -> bestCapo = pick.capo
+            is Pick.None -> Unit
+        }
+
+        // No sheet without a capo yet. The artist search only returns
+        // ten rows, so a song it capped out — or a no-capo tab it
+        // missed — is found by title instead.
+        if (cleanTitle.isNotBlank()) {
+            val titleHits = rankedHits(
+                search(cleanTitle),
+                want, wantArtist, requireArtist = true,
+            )
+            when (val pick = pickSheet(titleHits, 3)) {
+                is Pick.Found -> return Lookup(pick.result, pick.content, 0)
+                is Pick.Capo -> {
+                    if (bestCapo == null || pick.capo.rating > bestCapo.rating) {
+                        bestCapo = pick.capo
+                    }
+                }
+                is Pick.None -> Unit
+            }
+        }
+
+        // Every sheet found was written for a capo: transpose the
+        // best-rated one up to real pitch, so what shows is what sounds.
+        val capo = bestCapo ?: return null
+        return Lookup(
+            result = Result(
+                sheet = transposeSheet(capo.sheet, capo.capo),
+                tabId = capo.tabId,
+            ),
+            content = capo.content,
+            capo = capo.capo,
+        )
+    }
+
+    /** One search call: the hits, or an empty list for any failure. */
+    private fun search(query: String): List<SearchHit> {
+        val body = chordsGet("$SEARCH_BASE?q=${URLEncoder.encode(query, "UTF-8")}")
+            ?: return emptyList()
+        return runCatching { json.decodeFromString<SearchResponse>(body) }.getOrNull()
+            ?.results ?: emptyList()
+    }
+
+    /**
+     * The hits for a title, best first: an exact match first, then a
+     * title that contains the one asked for (or the other way round —
+     * "Ciudad de la Furia" is filed as "En La Ciudad De La Furia").
+     * Within each tier the best rated wins, with popularity breaking
+     * the tie. A title search also has to match the artist, or a
+     * same-named song by someone else would win. Both `chord` and
+     * `tab` sheets count — a tab whose sheet actually has chords is
+     * a chord sheet the catalogue mislabelled.
+     */
+    internal fun rankedHits(
+        candidates: List<SearchHit>,
+        want: String,
+        wantArtist: String,
+        requireArtist: Boolean,
+    ): List<SearchHit> {
+        val byTitle = candidates
+            .filter { it.content_type == "chord" || it.content_type == "tab" }
+            .filter { hit ->
+                val name = normalizeForMatch(hit.song)
+                name == want || name.contains(want) || want.contains(name)
+            }
+        val filtered = if (requireArtist) {
+            byTitle.filter { hit ->
+                val a = normalizeTitle(hit.artist)
+                a.isNotBlank() &&
+                    (a == wantArtist || a.contains(wantArtist) || wantArtist.contains(a))
+            }
+        } else byTitle
+        val exact = filtered.filter { normalizeForMatch(it.song) == want }
+        val loose = filtered.filter { normalizeForMatch(it.song) != want }
+        val byRating = compareByDescending<SearchHit> { it.rating }.thenByDescending { it.pop }
+        return exact.sortedWith(byRating) + loose.sortedWith(byRating)
+    }
+
+    /**
+     * The best sheet among the hits: fetch them in order, keep the
+     * first one that actually has chords and was written without a
+     * capo. A capo sheet is only a fallback — the best-rated one is
+     * remembered, so the caller can transpose it when nothing better
+     * turns up.
+     */
+    private fun pickSheet(hits: List<SearchHit>, limit: Int): Pick {
+        var bestCapo: CapoSheet? = null
+        for (hit in hits.take(limit)) {
+            val fetched = fetchSheet(hit) ?: continue
+            val (sheet, content) = fetched
+            if (!sheetHasChords(sheet)) continue
+            val capo = detectCapo(content)
+            if (capo == 0) return Pick.Found(Result(sheet, hit.tab_id), content)
+            val candidate = CapoSheet(sheet, content, capo, hit.tab_id, hit.rating)
+            if (bestCapo == null || candidate.rating > bestCapo.rating) bestCapo = candidate
+        }
+        return bestCapo?.let { Pick.Capo(it) } ?: Pick.None
+    }
+
+    /** One sheet, fetched and parsed — or null for any failure. */
+    private fun fetchSheet(hit: SearchHit): Pair<ChordSheet, String>? {
         val sheetUrl = hit.api_url.takeIf { it.isNotBlank() }
             ?: "$SONG_BASE${hit.tab_id}/?type=chord"
         val sheetBody = chordsGet(sheetUrl) ?: return null
         val sheet = runCatching { json.decodeFromString<SheetResponse>(sheetBody) }.getOrNull()
             ?: return null
         if (sheet.content.isBlank()) return null
-        return Result(
-            sheet = ChordSheet(
-                title = sheet.song,
-                artist = sheet.artist,
-                sourceUrl = sheet.url,
-                lines = parseChordContent(sheet.content),
-            ),
-            tabId = hit.tab_id,
+        return ChordSheet(
+            title = sheet.song,
+            artist = sheet.artist,
+            sourceUrl = sheet.url,
+            lines = parseChordContent(sheet.content),
         ) to sheet.content
     }
 
-    /**
-     * The best sheet for a title: an exact match first, then a title that
-     * contains the one asked for (or the other way round — "Ciudad de la
-     * Furia" is filed as "En La Ciudad De La Furia"). Among same-title
-     * sheets the best rated wins, with popularity breaking the tie.
-     */
-    private fun bestHit(candidates: List<SearchHit>, want: String): SearchHit? {
-        val exact = candidates.filter { normalizeTitle(it.song) == want }
-        if (exact.isNotEmpty()) return exact.maxWithOrNull(RANKING)
-        val loose = candidates.filter {
-            val name = normalizeTitle(it.song)
-            name.contains(want) || want.contains(name)
+    /** True when the parsed sheet has at least one chord to show. */
+    private fun sheetHasChords(sheet: ChordSheet): Boolean =
+        sheet.lines.any { line ->
+            (line as? SheetLine.ChordsAndLyric)?.chords?.isNotEmpty() == true
         }
-        if (loose.isNotEmpty()) return loose.maxWithOrNull(RANKING)
-        return null
+
+    /**
+     * The capo a sheet was written for, from its own head ("Capo 2 for
+     * the original") — 0 when it is already in real pitch. Only the
+     * first lines are read, so a "capo" mentioned in a lyric further
+     * down cannot misfire. The first number wins: it is the one for
+     * the original recording.
+     */
+    internal fun detectCapo(content: String): Int {
+        val head = content.lineSequence().take(5).joinToString("\n").take(500)
+        return CAPO.find(head)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
-    private val RANKING = compareBy<SearchHit>({ it.rating }, { it.pop })
+    private val CAPO = Regex("""\bcapo\s+(\d+)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * A title without its remaster packaging, for searching and
+     * matching: "(Remasterizado 2007)", "(Remastered)", " - Remaster..."
+     * are how an upload was labelled, not a different song — and the
+     * catalogue files the song without them, so asking with them
+     * misses. Anything else in brackets stays: "(Live)" or "(Acoustic)"
+     * names a different recording.
+     */
+    internal fun cleanRemaster(title: String): String {
+        val stripped = REMASTER_PAREN.replace(title, " ")
+            .let { REMASTER_SUFFIX.replace(it, " ") }
+        return stripped.replace(Regex("""\s+"""), " ").trim().ifBlank { title.trim() }
+    }
+
+    private val REMASTER_PAREN =
+        Regex("""\s*[(\[][^)\]]*remaster[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+    private val REMASTER_SUFFIX = Regex("""\s*[-–—]\s*remaster.*$""", RegexOption.IGNORE_CASE)
+
+    /** A title as the catalogue spells it, remaster packaging off. */
+    internal fun normalizeForMatch(title: String): String = normalizeTitle(cleanRemaster(title))
 
     /**
      * A title as the catalogue spells it: lowercased, accents off, punctuation

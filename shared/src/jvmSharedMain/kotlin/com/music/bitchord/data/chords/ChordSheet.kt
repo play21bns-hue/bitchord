@@ -131,6 +131,24 @@ fun buildChordRow(chords: List<ChordAt>, semitones: Int): String {
     return row.toString().trimEnd()
 }
 
+/**
+ * A whole sheet transposed by [semitones]: every chord token moves,
+ * headers and blanks stay. Used for a sheet written for a capo — a
+ * capo N sheet sounds N semitones above what is written, so moving
+ * the chords up by N is what the audio plays.
+ */
+fun transposeSheet(sheet: ChordSheet, semitones: Int): ChordSheet {
+    if (semitones.mod(12) == 0) return sheet
+    return sheet.copy(
+        lines = sheet.lines.map { line ->
+            if (line !is SheetLine.ChordsAndLyric) line
+            else line.copy(
+                chords = line.chords.map { it.copy(chord = transposeChord(it.chord, semitones)) },
+            )
+        },
+    )
+}
+
 private val SHARPS = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 private val FLATS = listOf("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B")
 
