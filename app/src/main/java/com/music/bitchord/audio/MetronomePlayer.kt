@@ -98,12 +98,28 @@ class MetronomePlayer {
     private fun runLoop() {
         val accentClick = Metronome.clickPcm(accent = true)
         val plainClick = Metronome.clickPcm(accent = false)
+        // The media stream, at media volume: the click is music the
+        // reader plays along with, not a system sonification. On the
+        // assistance-sonification stream it never sounded — that stream
+        // has a volume of its own, the media keys do not move it, and
+        // it can sit at nothing while the song plays at full volume.
+        val minBufferBytes = AudioTrack.getMinBufferSize(
+            Metronome.CLICK_SAMPLE_RATE_HZ,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        // A click is 16-bit samples, two bytes each, and the buffer has
+        // to clear the device's minimum or the track refuses to build
+        // at all — the other half of why no click ever sounded: four
+        // sample-counts is under the minimum on this phone.
+        val clickBytes = accentClick.size * 2
+        val bufferBytes = maxOf(minBufferBytes, clickBytes * 2)
         val track = try {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build(),
                 )
                 .setAudioFormat(
@@ -114,14 +130,20 @@ class MetronomePlayer {
                         .build(),
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(accentClick.size * 4)
+                .setBufferSizeInBytes(bufferBytes)
                 .build()
         } catch (e: IllegalArgumentException) {
             _running.value = false
             return
         }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            _running.value = false
+            return
+        }
         reanchor()
         try {
+            track.setVolume(1.0f)
             track.play()
             while (!stopFlag.get()) {
                 val now = System.nanoTime()
@@ -155,7 +177,10 @@ class MetronomePlayer {
                 }
                 val accent = Metronome.isAccentBeat(beatIndex, beatsPerBar.get())
                 val click = if (accent) accentClick else plainClick
-                track.write(click, 0, click.size, AudioTrack.WRITE_BLOCKING)
+                val written = track.write(click, 0, click.size, AudioTrack.WRITE_BLOCKING)
+                // A refused write means the track is gone; spinning on
+                // would light the dots with no click behind them.
+                if (written < 0) break
                 _currentBeat.value = beatIndex % beatsPerBar.get()
                 beatIndex++
             }
