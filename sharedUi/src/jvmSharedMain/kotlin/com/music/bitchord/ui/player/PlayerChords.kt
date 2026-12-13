@@ -486,7 +486,12 @@ private fun TabStaffLine(
             // Monospace advance is 0.6em; 0.62 leaves a hair of margin.
             val fitPx = with(density) { maxWidth.toPx() } /
                 (0.62f * text.length.coerceAtLeast(1))
-            with(density) { fitPx.toSp() }.coerceIn(9.sp, 15.sp)
+            val fitSp = with(density) { fitPx.toSp() }
+            when {
+                fitSp.value < 9f -> 9.sp
+                fitSp.value > 15f -> 15.sp
+                else -> fitSp
+            }
         }
         Text(
             text = text,
@@ -519,6 +524,22 @@ private fun SegmentedSheetLine(
     val segments = remember(line, transpose) { sheetLineSegments(line, transpose) }
     val hasChords = segments.any { it.chord != null }
     val hasText = segments.any { it.text.isNotEmpty() }
+    // Built once per line: a style copy per segment per recomposition
+    // was allocation in the sheet's hottest path for no reason.
+    val typography = MaterialTheme.typography
+    val chordStyle = remember(typography) {
+        typography.bodyLarge.copy(
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+        )
+    }
+    val lyricStyle = remember(typography) {
+        typography.bodyLarge.copy(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 15.sp,
+        )
+    }
     FlowRow(
         modifier = modifier
             .fillMaxWidth()
@@ -536,11 +557,7 @@ private fun SegmentedSheetLine(
                 if (hasChords) {
                     Text(
                         text = segment.chord ?: " ",
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                        ),
+                        style = chordStyle,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         softWrap = false,
@@ -549,10 +566,7 @@ private fun SegmentedSheetLine(
                 if (hasText) {
                     Text(
                         text = segment.text.ifEmpty { " " },
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 15.sp,
-                        ),
+                        style = lyricStyle,
                         color = Color.White.copy(alpha = if (isActive) 1f else 0.9f),
                     )
                 }

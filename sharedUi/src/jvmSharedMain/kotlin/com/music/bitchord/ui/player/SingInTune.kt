@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -54,11 +56,19 @@ interface PracticeMicHost {
  */
 @Composable
 internal fun SingInTune(
-    currentChord: String?,
+    currentChordState: State<String?>,
     micHost: PracticeMicHost?,
     onStopOtherMicUse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Read here, not by the hosting item: the block recomposes when the
+    // chord changes, not on every follow tick.
+    val currentChord by currentChordState
+    // Leaving the section — scrolled away or practice closed — stops
+    // the mic. Nothing listens with nobody watching it.
+    DisposableEffect(micHost) {
+        onDispose { micHost?.stopListening() }
+    }
     // No host: the sheet draws the idle state and nothing listens.
     val fallbackState = remember { MutableStateFlow(TunerScreenState()) }
     val tunerState by (micHost?.state ?: fallbackState).collectAsStateWithLifecycle()

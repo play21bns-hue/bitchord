@@ -3,7 +3,7 @@ package com.music.bitchord.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.DragInteraction
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -109,7 +110,7 @@ internal object PracticeStrings {
     const val toneTitle = "Tono"
     const val toneHint = "La guitarra, los pedales y el ampli de esta canción."
     const val perfTitle = "Modo rendimiento"
-    const val perfHint = "Apaga el blur y el movimiento del fondo. Para teléfonos de gama media."
+    const val perfHint = "Fondo del reproductor plano y sin movimiento. Para teléfonos de gama media."
     const val perfOn = "Activado"
     const val perfOff = "Apagado"
     const val modeTitle = "Modo de práctica"
@@ -289,26 +290,36 @@ internal fun PracticeSection(
             (line as? SheetLine.ChordsAndLyric)?.chords?.map { it.chord } ?: emptyList()
         } ?: emptyList()
     }
-    // The live follow, on the lyrics' own frame clock rather than the
-    // raw playhead: the player reports its position twice a second, and
-    // a quarter-second poll of that moved the current chord up to half a
-    // second behind the audio. The clock steers between reports, so the
-    // chord changes where it sounds — and the poll is now a tenth of a
-    // second, so a change lands within a beat of it. This section never
-    // reads the follow itself — only the sequence block and the singer
-    // do, inside their own items, so a tick recomposes those two blocks
-    // and nothing else.
-    val followClock = if (playhead != null) {
-        rememberLyricClock(trackKey, playhead, isPlaying)
-    } else {
-        null
+    // The song position for the follow polls, computed when a poll
+    // asks — not on a frame loop. The lyrics panel runs a frame clock
+    // because it draws a sweep every frame; practice only reads the
+    // position ten times a second, and a withFrameNanos loop asking
+    // for frames forever to feed a 100 ms poll kept the phone
+    // rendering while nothing on screen moved. The same steering
+    // engine answers at poll time: readings still steer, the rate is
+    // still learned, seeks still land — the chords stay where they
+    // sound, and between polls nothing runs.
+    val practiceClock = remember(trackKey) {
+        LyricClock(Snapshot.withoutReadObservation { playhead?.positionMs } ?: 0L)
     }
-    val followPositionMs = remember(followClock) {
-        followClock?.let { clock -> { clock.longValue } }
+    val positionNowMs: () -> Long? = remember(practiceClock, playhead, isPlaying) {
+        {
+            playhead?.let { ph ->
+                practiceClock.frame(
+                    System.nanoTime() / 1_000_000.0,
+                    ph.reading(isPlaying),
+                )
+            }
+        }
     }
     val followSnapshot = rememberFollowSnapshot(
-        sheet, chordTimes, followAvailable, followClock, playhead, sequence, flatChords,
+        sheet, chordTimes, followAvailable, positionNowMs, sequence, flatChords,
     )
+    // The singer's chord as its own derived state: the sing block
+    // recomposes when the chord changes, not on every follow tick.
+    val singChord = remember(followSnapshot) {
+        derivedStateOf { followSnapshot.value.currentChord }
+    }
 
     val firstChord = remember(sheet) {
         sheet?.lines?.firstNotNullOfOrNull { line ->
@@ -400,10 +411,9 @@ internal fun PracticeSection(
     }
     // The line being sung, sampled on the lyrics' frame clock: the
     // highlight moves where the vocal is, not half a second behind it.
-    LaunchedEffect(follow, followTimes, playhead, followPositionMs) {
+    LaunchedEffect(follow, followTimes, positionNowMs) {
         while (follow) {
-            val nowMs = followPositionMs?.invoke() ?: playhead?.positionMs
-            activeLineIndex = nowMs?.let { activeSheetIndex(followTimes, it) }
+            activeLineIndex = positionNowMs()?.let { activeSheetIndex(followTimes, it) }
             delay(100L)
         }
     }
@@ -542,11 +552,9 @@ internal fun PracticeSection(
                     )
 
                     else -> {
-                        val snapshot = followSnapshot.value
                         ChordSequence(
                             sequence = sequence,
-                            currentIndex = snapshot.currentSeqIndex,
-                            nextIndex = snapshot.nextSeqIndex,
+                            follow = followSnapshot,
                         )
                         if (followAvailable) {
                             Text(
@@ -735,7 +743,7 @@ internal fun PracticeSection(
             item(key = "sing") {
                 PracticeBlockHeading(PracticeStrings.singTitle)
                 SingInTune(
-                    currentChord = followSnapshot.value.currentChord,
+                    currentChordState = singChord,
                     micHost = micHost,
                     onStopOtherMicUse = { stopRecordSignal++ },
                     modifier = Modifier.fillMaxWidth(),
@@ -878,8 +886,7 @@ private fun PracticeToolRow(label: String, onClick: () -> Unit) {
 @Composable
 private fun ChordSequence(
     sequence: List<SequenceChord>,
-    currentIndex: Int?,
-    nextIndex: Int?,
+    follow: State<FollowSnapshot>,
     modifier: Modifier = Modifier,
 ) {
     FlowRow(
@@ -888,18 +895,25 @@ private fun ChordSequence(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         sequence.forEachIndexed { index, entry ->
-            ChordChip(
-                chord = entry.chord,
-                isCurrent = index == currentIndex,
-                isNext = index == nextIndex,
-            )
+            ChordChip(chord = entry.chord, index = index, follow = follow)
         }
     }
 }
 
-/** One chip of the progression: only its own highlight can re-render it. */
+/**
+ * One chip of the progression. It watches its own highlight through
+ * derived state, so a chord change recomposes the two chips that
+ * changed — the one that was sounding and the one that is — instead
+ * of the whole progression on every follow tick.
+ */
 @Composable
-private fun ChordChip(chord: String, isCurrent: Boolean, isNext: Boolean) {
+private fun ChordChip(chord: String, index: Int, follow: State<FollowSnapshot>) {
+    val isCurrent by remember(index, follow) {
+        derivedStateOf { follow.value.currentSeqIndex == index }
+    }
+    val isNext by remember(index, follow) {
+        derivedStateOf { follow.value.nextSeqIndex == index }
+    }
     Box(
         modifier = Modifier
             .widthIn(min = 42.dp)
@@ -954,33 +968,30 @@ private fun chordSequence(sheet: ChordSheet?): List<SequenceChord> {
 }
 
 /**
- * The live follow, polled every 100 ms on the lyrics' frame clock.
- * The clock steers between the player's twice-a-second reports, so the
- * position the follow reads is where the audio is, not where it was
- * half a second ago. The state is created and written here, and only
- * ever read inside the two small blocks that need it (the sequence
- * highlight and the singer) — this holder never reads it, so a tick
- * does not recompose the section that hosts it. The clock itself is
- * read only inside this loop, never in composition, so its sixty
- * frames a second do not recompose anything here.
+ * The live follow, polled every 100 ms. The position comes from the
+ * steering engine at poll time (see [LyricClock]), so the chord
+ * changes where it sounds without a frame loop running. The state is
+ * created and written here, and only ever read inside the blocks that
+ * need it — each sequence chip through its own derived highlight, the
+ * singer through its derived chord — so a tick recomposes almost
+ * nothing, and an unchanged snapshot recomposes nothing at all.
  */
 @Composable
 private fun rememberFollowSnapshot(
     sheet: ChordSheet?,
     chordTimes: List<Long?>,
     followAvailable: Boolean,
-    followClock: MutableLongState?,
-    playhead: LyricPlayhead?,
+    positionNowMs: () -> Long?,
     sequence: List<SequenceChord>,
     flatChords: List<String>,
 ): State<FollowSnapshot> {
     val snapshot = remember(sheet, followAvailable) {
         mutableStateOf(FollowSnapshot(null, null, null, null))
     }
-    LaunchedEffect(sheet, followAvailable, chordTimes, followClock, playhead) {
+    LaunchedEffect(sheet, followAvailable, chordTimes, positionNowMs) {
         while (followAvailable) {
-            val nowMs = followClock?.longValue ?: playhead?.positionMs
-            snapshot.value = computeFollowSnapshot(sheet, chordTimes, nowMs, sequence, flatChords)
+            snapshot.value =
+                computeFollowSnapshot(sheet, chordTimes, positionNowMs(), sequence, flatChords)
             delay(100L)
         }
     }

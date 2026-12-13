@@ -4,7 +4,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -70,12 +69,13 @@ data class MeshPalette(val colors: List<Color>)
  * from the album art, drawn as soft radial gradients and blurred into a mesh.
  * Colour changes on track skip crossfade over ~1.4s instead of snapping.
  *
- * The blobs drift when there is a reason to — the player opening, or
- * [trackKey] changing — and then come to rest. They used to orbit forever,
- * which meant re-blurring a full-screen layer at display refresh rate for as
- * long as the player was up: the most expensive thing in the app, for motion
- * that reads as ambient at best and is invisible while the phone is in a
- * pocket. The settled frame looks the same; only the battery drain is gone.
+ * The blobs are still. They used to drift for eight seconds on every
+ * track change — a full-screen layer redrawn at display refresh rate
+ * while the reader was trying to scroll, on the mid-range phones this
+ * app is used on. Only the colour crossfade on a track change moves,
+ * and only for its second and a half. In performance mode
+ * ("reduce animation") a still surface drops the mesh entirely and
+ * keeps the flat base colour.
  */
 @Composable
 fun MeshGradientBackground(
@@ -183,10 +183,10 @@ internal fun MeshGradientBackground(
                     animationSpec = tween(driftMillis * 4, easing = LinearEasing),
                 )
             }
-            else -> phase.animateTo(
-                targetValue = phase.value + DRIFT_RADIANS,
-                animationSpec = tween(driftMillis, easing = FastOutSlowInEasing),
-            )
+            // Still: no settle drift. Eight seconds of full-screen
+            // redraws after every track change bought motion nobody
+            // asked for and cost frames on mid-range phones.
+            else -> phase.snapTo(0f)
         }
     }
 
@@ -224,6 +224,15 @@ internal fun MeshGradientBackground(
             // the same way, so the default costs no blur pass at all.
             .then(if (reduceAnimation || blurRadius <= 0.dp) Modifier else Modifier.blur(blurRadius)),
     ) {
+        // Performance mode on a still surface: no mesh at all, just the
+        // flat base colour the background modifier painted and the
+        // scrim over it. Four full-screen gradient fills are the
+        // expensive half of this backdrop; a phone that asked for
+        // performance does not pay them.
+        if (reduceAnimation && !continuous && mix == null) {
+            drawRect(brush = LegacyScrim)
+            return@Canvas
+        }
         val drift = phase.value
 
         val e = mix?.ease() ?: 0f
@@ -447,13 +456,6 @@ private suspend fun loadArtworkPaletteBitmap(context: PlatformContext, imageUrl:
     val result = SingletonImageLoader.get(context).execute(request)
     return (result as? SuccessResult)?.image?.toImageBitmap()
 }
-
-/**
- * How far the blobs travel in one settle. A shade under half a turn: enough
- * that the backdrop visibly reacts to a track change, short of a full orbit
- * that would land the blobs back where they started.
- */
-private const val DRIFT_RADIANS = (PI * 0.45f).toFloat()
 
 /**
  * The player's four mesh colours for [bitmap], for surfaces that draw the mesh
