@@ -242,3 +242,74 @@ private fun transposeNote(note: String, semitones: Int): String {
     val table = if (accidental == "b") FLATS else SHARPS
     return table[(index + semitones).mod(12)]
 }
+
+/**
+ * One piece of a sheet line: a chord and the word it sounds over.
+ * Either side may be empty — a chord with no word under it (an intro
+ * run), or a word with no chord change on it.
+ */
+data class SheetSegment(val chord: String?, val text: String)
+
+private val SHEET_WORD = Regex("""\S+""")
+private val SHEET_SEPARATOR_WORD = Regex("""^[-|/·•—–]+$""")
+
+/**
+ * A sheet line cut into chord-over-word pieces, so the line can wrap
+ * onto the next row of the screen instead of running off its edge.
+ *
+ * The sheet itself is columns: a chord at column N sits over the
+ * lyric character at column N. Drawn as two monospace rows, a long
+ * line simply does not fit a phone — it was cut at the right edge,
+ * "depth" reading as "dept" and F#m as F#. Cut into pieces, each
+ * chord stays over its own word and the pieces flow: the whole line
+ * is always on screen, nothing hidden behind a sideways scroll.
+ *
+ * A chord belongs to the word whose start is nearest its column.
+ * Chords that sound before their word starts — an intro run before
+ * the singing — stand before it as pieces of their own, and a second
+ * chord on the same word follows it. A chord-only line (an
+ * interlude's run, or one whose "lyric" is only the separators
+ * between chords, "G - Am - C") comes back as chords alone.
+ */
+fun sheetLineSegments(line: SheetLine.ChordsAndLyric, semitones: Int): List<SheetSegment> {
+    val chords = line.chords.sortedBy { it.offset }
+    val words = SHEET_WORD.findAll(line.lyric)
+        .map { it.range.first to it.value }
+        .toList()
+    if (words.isEmpty() ||
+        (chords.isNotEmpty() && words.all { SHEET_SEPARATOR_WORD.matches(it.second) })
+    ) {
+        return chords.map { SheetSegment(transposeChord(it.chord, semitones), "") }
+    }
+    val byWord = Array(words.size) { mutableListOf<ChordAt>() }
+    for (chord in chords) {
+        var best = 0
+        var bestDistance = Int.MAX_VALUE
+        for ((index, word) in words.withIndex()) {
+            val distance = kotlin.math.abs(word.first - chord.offset)
+            // Ties go to the later word: a chord in the gap before a
+            // word belongs to that word, not the one before it.
+            if (distance <= bestDistance) {
+                best = index
+                bestDistance = distance
+            }
+        }
+        byWord[best] += chord
+    }
+    val out = mutableListOf<SheetSegment>()
+    for ((index, word) in words.withIndex()) {
+        val assigned = byWord[index]
+        for (chord in assigned.filter { it.offset < word.first }) {
+            out += SheetSegment(transposeChord(chord.chord, semitones), "")
+        }
+        val onWord = assigned.filter { it.offset >= word.first }
+        out += SheetSegment(
+            onWord.firstOrNull()?.let { transposeChord(it.chord, semitones) },
+            word.second,
+        )
+        for (chord in onWord.drop(1)) {
+            out += SheetSegment(transposeChord(chord.chord, semitones), "")
+        }
+    }
+    return out
+}

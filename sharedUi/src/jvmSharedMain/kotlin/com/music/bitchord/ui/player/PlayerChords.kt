@@ -1,65 +1,41 @@
 package com.music.bitchord.ui.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.chords.ChordSheet
-import com.music.bitchord.data.chords.ChordsRepository
 import com.music.bitchord.data.chords.SheetLine
-import com.music.bitchord.data.chords.activeSheetIndex
-import com.music.bitchord.data.chords.buildChordRow
-import com.music.bitchord.data.chords.findChordDiagram
-import com.music.bitchord.data.chords.fingeringFromSheet
-import com.music.bitchord.data.chords.findToneRecipe
-import com.music.bitchord.data.chords.matchSheetTimes
+import com.music.bitchord.data.chords.ToneRecipe
+import com.music.bitchord.data.chords.sheetLineSegments
 import com.music.bitchord.data.chords.transposeChord
-import com.music.bitchord.data.lyrics.LyricLine
-import com.music.bitchord.sharedui.resources.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * The lyrics panel: only the lyrics. The chords and the tone used to
@@ -80,108 +56,109 @@ internal fun LyricsChordsPanel(
 }
 
 /**
- * The tone recipe for the track now playing: the guitar, the pedals in
- * signal order and the amp that make this song's sound.
+ * The tone recipe for the track now playing, as items of the practice
+ * section's one list: the guitar, the pedals in signal order and the
+ * amp that make this song's sound.
  *
- * The recipes are curated and sourced (see [findToneRecipe]) — a song with
- * no documented tone says so plainly, the same way the chords panel does
- * for a song with no sheet. Nothing here is guessed, and a recipe that is
- * community consensus rather than documented gear says so under its title.
+ * The recipes are curated and sourced (see findToneRecipe in shared
+ * code) — a song with no documented tone says so plainly, the same way
+ * the chord sheet does for a song with no sheet. Nothing here is
+ * guessed, and a recipe that is community consensus rather than
+ * documented gear says so under its title.
+ *
+ * Items, not a panel with a list of its own: a lazy list inside the
+ * practice list measured and drew in the wrong places while the page
+ * scrolled — sections landed on top of each other. One list scrolls
+ * the whole screen now, and every block is items in it.
  */
-@Composable
-internal fun TonePanel(
-    trackKey: String,
-    title: String,
-    artist: String,
-    modifier: Modifier = Modifier,
-) {
-    val recipe = remember(trackKey, title, artist) { findToneRecipe(artist, title) }
-    Column(modifier = modifier) {
-        if (recipe == null) {
+internal fun LazyListScope.toneItems(recipe: ToneRecipe?) {
+    if (recipe == null) {
+        item(key = "tone-not-found") {
             ChordsMessage(
-                text = stringResource(Res.string.tone_not_found),
-                hint = stringResource(Res.string.tone_not_found_hint),
+                text = PracticeStrings.toneNotFound,
+                hint = PracticeStrings.toneNotFoundHint,
             )
-            return@Column
         }
-        Text(
-            text = "${recipe.title} · ${recipe.artist}",
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White.copy(alpha = 0.6f),
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 2.dp),
-        )
-        if (recipe.consensus) {
+        return
+    }
+    item(key = "tone-title") {
+        Column {
             Text(
-                text = stringResource(Res.string.tone_consensus),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.45f),
+                text = "${recipe.title} · ${recipe.artist}",
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White.copy(alpha = 0.6f),
                 textAlign = TextAlign.Center,
+                maxLines = 1,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 2.dp),
+            )
+            if (recipe.consensus) {
+                Text(
+                    text = PracticeStrings.toneConsensus,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.45f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                )
+            }
+        }
+    }
+    // The chain in signal order: guitar, pedals, amp. Whatever a
+    // recipe does not document is left out, not filled in.
+    val nodes = buildList<Triple<String?, String, String?>> {
+        recipe.guitar?.let { add(Triple(PracticeStrings.toneGuitar, it, null)) }
+        recipe.chain.forEach { step -> add(Triple(null, step.name, step.setting)) }
+        recipe.amp?.let { add(Triple(PracticeStrings.toneAmp, it, null)) }
+    }
+    item(key = "tone-chain") {
+        Text(
+            text = PracticeStrings.toneChain,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        )
+    }
+    itemsIndexed(nodes, key = { index, _ -> "tone-node-$index" }) { index, node ->
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            if (index > 0) {
+                Text(
+                    text = "↓",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = Color.White.copy(alpha = 0.5f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                )
+            }
+            ToneChainRow(
+                label = node.first,
+                name = node.second,
+                setting = node.third,
             )
         }
-        // The chain in signal order: guitar, pedals, amp. Whatever a
-        // recipe does not document is left out, not filled in.
-        val nodes = buildList<Triple<String?, String, String?>> {
-            recipe.guitar?.let { add(Triple(stringResource(Res.string.tone_guitar), it, null)) }
-            recipe.chain.forEach { step -> add(Triple(null, step.name, step.setting)) }
-            recipe.amp?.let { add(Triple(stringResource(Res.string.tone_amp), it, null)) }
+    }
+    val note = recipe.note
+    if (note != null) {
+        item(key = "tone-note") {
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
         }
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-        ) {
-            item {
-                Text(
-                    text = stringResource(Res.string.tone_chain),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            }
-            itemsIndexed(nodes) { index, node ->
-                Column {
-                    if (index > 0) {
-                        Text(
-                            text = "↓",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.5f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                        )
-                    }
-                    ToneChainRow(label = node.first, name = node.second, setting = node.third)
-                }
-            }
-            val note = recipe.note
-            if (note != null) {
-                item {
-                    Text(
-                        text = note,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(top = 16.dp),
-                    )
-                }
-            }
-            item {
-                Text(
-                    text = stringResource(Res.string.tone_source, recipe.source),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.4f),
-                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-                )
-            }
-        }
+    }
+    item(key = "tone-source") {
+        Text(
+            text = PracticeStrings.toneSourcePrefix + recipe.source,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.4f),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -210,251 +187,6 @@ private fun ToneChainRow(label: String?, name: String, setting: String?) {
     }
 }
 
-private sealed interface ChordsUiState {
-    data object Loading : ChordsUiState
-    data object NotFound : ChordsUiState
-    data object Error : ChordsUiState
-    data class Loaded(val sheet: ChordSheet) : ChordsUiState
-}
-
-/** Pixels the sheet moves per tick at 1x speed; a tick is [AUTOSCROLL_TICK_MS]. */
-private const val AUTOSCROLL_TICK_MS = 50L
-private const val AUTOSCROLL_PX_PER_TICK = 2f
-
-/**
- * The chord sheet for the track now playing: looked up when the track
- * changes, transposable, and able to scroll itself while the reader plays.
- *
- * The lookup is Free Chord Book, searched by artist with the title matched
- * here — see [ChordsRepository]. A track it has no sheet for says so
- * plainly; the panel never guesses at chords.
- *
- * Follow mode is the Chordify-style bit: each sheet line is matched to the
- * synced lyric line saying the same words (see [matchSheetTimes]), and the
- * line being sung is highlighted and kept on screen. It is not per-chord
- * exact — a sheet carries no timings, so the line is the finest grain there
- * is — but the reader never has to touch the sheet while the song plays.
- */
-@Composable
-internal fun ChordsPanel(
-    trackKey: String,
-    title: String,
-    artist: String,
-    active: Boolean = true,
-    onScrollingChange: (Boolean) -> Unit = {},
-    modifier: Modifier = Modifier,
-    lyrics: List<LyricLine> = emptyList(),
-    playhead: LyricPlayhead? = null,
-    durationMs: Long = 0L,
-    /** The lyrics' frame clock, when the caller runs one — the line then moves where the audio is. */
-    followPositionMs: (() -> Long)? = null,
-) {
-    var state by remember(trackKey) { mutableStateOf<ChordsUiState>(ChordsUiState.Loading) }
-    var transpose by remember(trackKey) { mutableIntStateOf(0) }
-    var autoScroll by remember(trackKey) { mutableStateOf(false) }
-    var speed by remember(trackKey) { mutableFloatStateOf(1f) }
-    var follow by remember(trackKey) { mutableStateOf(false) }
-    var activeIndex by remember(trackKey) { mutableStateOf<Int?>(null) }
-    var retryNonce by remember { mutableIntStateOf(0) }
-    var diagramChord by remember(trackKey) { mutableStateOf<String?>(null) }
-    val listState = remember(trackKey) { LazyListState() }
-
-    LaunchedEffect(trackKey, retryNonce) {
-        state = ChordsUiState.Loading
-        transpose = 0
-        autoScroll = false
-        follow = false
-        activeIndex = null
-        diagramChord = null
-        state = try {
-            val found = ChordsRepository.chordsFor(
-                videoId = trackKey,
-                title = title,
-                artist = artist,
-                forceRefresh = retryNonce > 0,
-            )
-            if (found != null) ChordsUiState.Loaded(found.sheet) else ChordsUiState.NotFound
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ChordsUiState.Error
-        }
-    }
-
-    // When the sheet lands, the times its lines start at — matched against
-    // the synced lyrics. Follow only exists when at least one line matched:
-    // without synced lyrics there is nothing to follow the song with.
-    val loadedSheet = (state as? ChordsUiState.Loaded)?.sheet
-    val followTimes = remember(loadedSheet, lyrics) {
-        if (loadedSheet == null) emptyList()
-        else matchSheetTimes(loadedSheet.lines, lyrics)
-    }
-    val followAvailable = followTimes.any { it != null }
-    LaunchedEffect(followAvailable) {
-        if (followAvailable) follow = true
-    }
-
-    // The playhead is read about twice a second, which is coarse for a
-    // highlight that has to keep up with a singer: sample the lyrics'
-    // frame clock on a short poll instead, when the caller runs one, and
-    // the active line moves where the vocal is rather than half a second
-    // behind it. Paused, the line stays where the song stopped; a seek
-    // jumps it.
-    LaunchedEffect(follow, active, followTimes, playhead, followPositionMs) {
-        while (follow && active) {
-            val nowMs = followPositionMs?.invoke() ?: playhead?.positionMs
-            activeIndex = nowMs?.let { activeSheetIndex(followTimes, it) }
-            delay(100L)
-        }
-    }
-    // The sheet lowers itself to the line being sung, the same way the
-    // lyrics panel holds the sung line mid-panel: the line lands a third
-    // of the way down the sheet, not snapped to the very top — a jump to
-    // the top on every line read as the sheet stuttering while the song
-    // plays.
-    LaunchedEffect(activeIndex, follow) {
-        val index = activeIndex
-        if (follow && index != null) {
-            val offset = (listState.layoutInfo.viewportSize.height / 3).coerceAtLeast(0)
-            listState.animateScrollToItem(index, scrollOffset = offset)
-        }
-    }
-
-    // Reports scrolling the same way the lyrics panel does, so the player
-    // above it stands down its own swipe gestures for as long as the sheet
-    // is moving under a finger.
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect(onScrollingChange)
-    }
-    // A hand on the list stops the auto-scroll: the reader needs the sheet
-    // to stay put so they can find their place again. Same for follow: a
-    // drag is the reader saying "I am looking somewhere else".
-    LaunchedEffect(listState) {
-        listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) {
-                autoScroll = false
-                follow = false
-            }
-        }
-    }
-    // The sheet scrolls itself while auto-scroll runs: a small nudge every
-    // tick, so it reads as one smooth movement rather than a jump every
-    // second. Stops at the foot of the sheet, and while the panel is off
-    // screen there is nothing to scroll for.
-    LaunchedEffect(autoScroll, speed, active) {
-        while (autoScroll && active) {
-            delay(AUTOSCROLL_TICK_MS)
-            if (!listState.canScrollForward) {
-                autoScroll = false
-            } else {
-                listState.scrollBy(AUTOSCROLL_PX_PER_TICK * speed)
-            }
-        }
-    }
-
-    // The diagram opens over the sheet: tapping a chord chip shows how
-    // it is played, without leaving the song.
-    Box(modifier = modifier) {
-        Column(Modifier.fillMaxSize()) {
-            val loaded = state as? ChordsUiState.Loaded
-            if (loaded != null) {
-                Text(
-                    text = "${loaded.sheet.title} · ${loaded.sheet.artist}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White.copy(alpha = 0.6f),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
-                )
-                Text(
-                    text = stringResource(Res.string.chords_source),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.4f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                )
-                ChordsControlBar(
-                    transpose = transpose,
-                    onTranspose = { transpose = it },
-                    autoScroll = autoScroll,
-                    onAutoScrollChange = {
-                        autoScroll = it
-                        if (it) follow = false
-                    },
-                    speed = speed,
-                    onSpeedChange = { speed = it },
-                    followAvailable = followAvailable,
-                    follow = follow,
-                    onFollowChange = {
-                        follow = it
-                        if (it) autoScroll = false
-                    },
-                )
-                ChordChipsRow(
-                    sheet = loaded.sheet,
-                    transpose = transpose,
-                    onChordClick = { diagramChord = it },
-                )
-            }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val current = state) {
-                ChordsUiState.Loading -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color.White.copy(alpha = 0.8f))
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(Res.string.chords_loading),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.7f),
-                        )
-                    }
-                }
-
-                ChordsUiState.NotFound -> ChordsMessage(
-                    text = stringResource(Res.string.chords_not_found),
-                    hint = stringResource(Res.string.chords_not_found_hint),
-                )
-
-                ChordsUiState.Error -> ChordsMessage(
-                    text = stringResource(Res.string.chords_error),
-                    onRetry = { retryNonce++ },
-                )
-
-                is ChordsUiState.Loaded -> ChordsSheetList(
-                    sheet = current.sheet,
-                    transpose = transpose,
-                    listState = listState,
-                    activeIndex = if (follow) activeIndex else null,
-                )
-            }
-        }
-        }
-        val diagram = diagramChord
-        if (diagram != null) {
-            // The table first; the sheet's own fingering head second —
-            // a slash chord like A/E is not in the table, but the sheet
-            // prints how it is played (077650).
-            val sheet = (state as? ChordsUiState.Loaded)?.sheet
-            ChordDiagramOverlay(
-                chordName = diagram,
-                fingering = remember(diagram, sheet, transpose) {
-                    findChordDiagram(diagram)
-                        ?: sheet?.let { fingeringFromSheet(it, diagram, transpose) }
-                },
-                onDismiss = { diagramChord = null },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
 /**
  * Every distinct chord this sheet uses, in order of first appearance,
  * transposed with the sheet. A song is more than its first three chords:
@@ -477,7 +209,7 @@ internal fun distinctChordNames(sheet: ChordSheet, transpose: Int): List<String>
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChordChipsRow(
+internal fun ChordChipsRow(
     sheet: ChordSheet,
     transpose: Int,
     onChordClick: (String) -> Unit,
@@ -491,7 +223,7 @@ private fun ChordChipsRow(
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
-            text = stringResource(Res.string.chords_diagram_hint),
+            text = PracticeStrings.diagramHint,
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.45f),
             modifier = Modifier.padding(bottom = 2.dp),
@@ -517,16 +249,18 @@ private fun ChordChipsRow(
     }
 }
 
+/** A plain message where a sheet or a recipe would be, with a way to retry. */
 @Composable
-private fun ChordsMessage(
+internal fun ChordsMessage(
     text: String,
     hint: String? = null,
     onRetry: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -548,19 +282,20 @@ private fun ChordsMessage(
         if (onRetry != null) {
             Spacer(Modifier.height(12.dp))
             TextButton(onClick = onRetry) {
-                Text(stringResource(Res.string.chords_retry))
+                Text(PracticeStrings.sheetRetry)
             }
         }
     }
 }
 
 /**
- * The transpose and auto-scroll controls: a semitone step either way with a
- * way back to the written key, and a play/pause for the scroll with its
- * speed beside it. The speed row only shows while the scroll is running.
+ * The sheet's controls, in two clean rows: transpose on the first,
+ * follow and auto-scroll on the second, the scroll speed under them
+ * while it runs. One crowded row used to split "Auto-scroll" across
+ * two lines; in Spanish and on its own row nothing clips.
  */
 @Composable
-private fun ChordsControlBar(
+internal fun ChordsControlBar(
     transpose: Int,
     onTranspose: (Int) -> Unit,
     autoScroll: Boolean,
@@ -578,7 +313,7 @@ private fun ChordsControlBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(Res.string.chords_tone),
+                text = PracticeStrings.transposeLabel,
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White.copy(alpha = 0.6f),
             )
@@ -593,26 +328,30 @@ private fun ChordsControlBar(
             ChordStepButton(label = "+") { onTranspose((transpose + 1).coerceIn(-11, 11)) }
             if (transpose != 0) {
                 TextButton(onClick = { onTranspose(0) }) {
-                    Text(stringResource(Res.string.chords_reset))
+                    Text(PracticeStrings.transposeReset)
                 }
             }
-            Spacer(Modifier.weight(1f))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Follow is the timed scroll's replacement, not its companion:
             // one moves the sheet by the clock, the other by the song.
             if (followAvailable) {
                 TextButton(
                     onClick = { onFollowChange(!follow) },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text(
-                        stringResource(
-                            if (follow) Res.string.chords_following
-                            else Res.string.chords_follow,
-                        ),
+                        text = if (follow) {
+                            PracticeStrings.followingLabel
+                        } else {
+                            PracticeStrings.followLabel
+                        },
                         color = if (follow) MaterialTheme.colorScheme.primary
                         else Color.White.copy(alpha = 0.85f),
-                        // The bar is crowded: without this the label
-                        // wraps mid-word ("Follow-" / "ing") on a phone.
+                        fontWeight = if (follow) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -620,14 +359,17 @@ private fun ChordsControlBar(
             }
             TextButton(
                 onClick = { onAutoScrollChange(!autoScroll) },
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
                 Text(
-                    stringResource(
-                        if (autoScroll) Res.string.chords_scroll_stop
-                        else Res.string.chords_scroll_start,
-                    ),
-                    // "Auto-scroll" used to split as "Auto-scr" / "oll".
+                    text = if (autoScroll) {
+                        PracticeStrings.scrollStop
+                    } else {
+                        PracticeStrings.scrollStart
+                    },
+                    color = if (autoScroll) MaterialTheme.colorScheme.primary
+                    else Color.White.copy(alpha = 0.85f),
+                    fontWeight = if (autoScroll) FontWeight.Bold else FontWeight.Normal,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -639,7 +381,7 @@ private fun ChordsControlBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.chords_speed),
+                    text = PracticeStrings.speedLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = Color.White.copy(alpha = 0.6f),
                 )
@@ -672,86 +414,128 @@ private fun ChordStepButton(label: String, onClick: () -> Unit) {
 }
 
 /**
- * The sheet itself: chords over their lyric line in a monospace face, so a
- * chord at its column lands over the syllable it belongs to; section
- * markers in the accent colour; blank lines kept so the verses stay apart.
+ * One line of the sheet, an item of the practice section's one list:
+ * section markers in the accent colour, blank lines kept so the
+ * verses stay apart, and chord lines cut into chord-over-word pieces
+ * that wrap onto the next row instead of running off the screen.
  *
- * Each line is its own skippable composable with a stable key: the follow
- * only changes which line is active, so a highlight change re-renders the
- * two lines that changed, not every line on screen. The chord row is built
- * once per line and transpose, not on every recomposition.
+ * Each line is its own skippable composable with a stable key: the
+ * follow only changes which line is active, so a highlight change
+ * re-renders the two lines that changed, not every line on screen.
+ * The pieces are built once per line and transpose.
  */
 @Composable
-private fun ChordsSheetList(
-    sheet: ChordSheet,
-    transpose: Int,
-    listState: LazyListState,
-    activeIndex: Int? = null,
-    modifier: Modifier = Modifier,
-) {
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-    ) {
-        itemsIndexed(
-            items = sheet.lines,
-            key = { index, line -> "$index:${line.hashCode()}" },
-        ) { index, line ->
-            SheetLineItem(
-                line = line,
-                isActive = index == activeIndex,
-                transpose = transpose,
-            )
-        }
-    }
-}
-
-/** One line of the sheet, skippable on its own. */
-@Composable
-private fun SheetLineItem(
+internal fun SheetLineItem(
     line: SheetLine,
     isActive: Boolean,
     transpose: Int,
     modifier: Modifier = Modifier,
 ) {
     when (line) {
-        is SheetLine.Blank -> Spacer(Modifier.height(10.dp))
+        is SheetLine.Blank -> Spacer(modifier.height(10.dp))
         is SheetLine.Header -> Text(
             text = line.text,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(vertical = 6.dp),
+            modifier = modifier.padding(vertical = 6.dp),
         )
 
         is SheetLine.ChordsAndLyric -> {
-            // The chord row is built once per line and transpose.
-            val chordRow = remember(line, transpose) {
-                if (line.chords.isNotEmpty()) buildChordRow(line.chords, transpose) else null
+            if (line.chords.isEmpty() && isTabStaffLine(line.lyric)) {
+                TabStaffLine(text = line.lyric, isActive = isActive, modifier = modifier)
+            } else {
+                SegmentedSheetLine(
+                    line = line,
+                    isActive = isActive,
+                    transpose = transpose,
+                    modifier = modifier,
+                )
             }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    // The line being sung, held out from the rest of the
-                    // sheet: a wash behind it, and its words at full
-                    // brightness while the others sit a step dimmer.
-                    .background(
-                        color = if (isActive) Color.White.copy(alpha = 0.09f)
-                        else Color.Transparent,
-                        shape = RoundedCornerShape(6.dp),
-                    )
-                    // The chord row and its lyric scroll together as one
-                    // line, and neither wraps: a long chord row used to
-                    // wrap onto the lyric's line, which read as the chord
-                    // sitting on the lyric — the "overlapped" lines in
-                    // the video. Nothing wraps now, so the row stays
-                    // over its own lyric.
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                if (chordRow != null) {
+        }
+    }
+}
+
+/** A guitar-tab staff line ("e|---5-7---|"): drawn whole, never wrapped. */
+private fun isTabStaffLine(lyric: String): Boolean =
+    lyric.contains('|') && lyric.count { it == '-' } >= 4
+
+/**
+ * A tab staff line shrunk to fit the width there is: wrapping would
+ * break the staff, and cutting its end off hid the last notes. The
+ * type only shrinks as far as the line needs, and never below
+ * readable.
+ */
+@Composable
+private fun TabStaffLine(
+    text: String,
+    isActive: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isActive) Color.White.copy(alpha = 0.09f)
+                else Color.Transparent,
+                shape = RoundedCornerShape(6.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        val density = LocalDensity.current
+        val fontSize = remember(text, maxWidth, density) {
+            // Monospace advance is 0.6em; 0.62 leaves a hair of margin.
+            val fitPx = with(density) { maxWidth.toPx() } /
+                (0.62f * text.length.coerceAtLeast(1))
+            with(density) { fitPx.toSp() }.coerceIn(9.sp, 15.sp)
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontFamily = FontFamily.Monospace,
+                fontSize = fontSize,
+            ),
+            color = Color.White.copy(alpha = if (isActive) 1f else 0.9f),
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}
+
+/**
+ * A chord line as flowing chord-over-word pieces: each chord stays
+ * over the word it sounds on, and a line too long for the phone wraps
+ * with its chords instead of being cut at the right edge — "depth"
+ * no longer reads as "dept", and no line hides behind a sideways
+ * scroll the reader has to discover.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SegmentedSheetLine(
+    line: SheetLine.ChordsAndLyric,
+    isActive: Boolean,
+    transpose: Int,
+    modifier: Modifier = Modifier,
+) {
+    val segments = remember(line, transpose) { sheetLineSegments(line, transpose) }
+    val hasChords = segments.any { it.chord != null }
+    val hasText = segments.any { it.text.isNotEmpty() }
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                color = if (isActive) Color.White.copy(alpha = 0.09f)
+                else Color.Transparent,
+                shape = RoundedCornerShape(6.dp),
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for (segment in segments) {
+            Column {
+                if (hasChords) {
                     Text(
-                        text = chordRow,
+                        text = segment.chord ?: " ",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
@@ -762,16 +546,14 @@ private fun SheetLineItem(
                         softWrap = false,
                     )
                 }
-                if (line.lyric.isNotBlank()) {
+                if (hasText) {
                     Text(
-                        text = line.lyric,
+                        text = segment.text.ifEmpty { " " },
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 15.sp,
                         ),
                         color = Color.White.copy(alpha = if (isActive) 1f else 0.9f),
-                        maxLines = 1,
-                        softWrap = false,
                     )
                 }
             }

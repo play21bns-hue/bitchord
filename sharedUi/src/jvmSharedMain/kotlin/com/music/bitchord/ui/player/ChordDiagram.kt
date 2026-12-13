@@ -30,8 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.bitchord.data.chords.ChordFingering
-import com.music.bitchord.sharedui.resources.*
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * A chord drawn the way a chord book draws it: six strings down, five
@@ -212,7 +210,7 @@ internal fun ChordDiagramOverlay(
                 ChordDiagramView(fingering = fingering)
             } else {
                 Text(
-                    text = stringResource(Res.string.chords_diagram_missing, chordName),
+                    text = PracticeStrings.diagramMissingPrefix + chordName,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.7f),
                     textAlign = TextAlign.Center,
@@ -220,7 +218,7 @@ internal fun ChordDiagramOverlay(
             }
             Spacer(Modifier.height(8.dp))
             TextButton(onClick = onDismiss) {
-                Text(stringResource(Res.string.chords_close))
+                Text(PracticeStrings.closeLabel)
             }
         }
     }

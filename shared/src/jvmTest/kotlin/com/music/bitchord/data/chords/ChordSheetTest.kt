@@ -144,4 +144,100 @@ class ChordSheetTest {
         assertEquals(listOf(2, 9, 9, 8, 7, 2), fingering.frets)
         assertEquals(2, fingering.baseFret)
     }
+
+    @Test
+    fun `a long line cuts into chord-over-word pieces that can wrap`() {
+        // The Someday chorus line that ran off the phone's edge:
+        // "depth" read as "dept" and the F#m after it as F#.
+        val line = SheetLine.ChordsAndLyric(
+            chords = listOf(ChordAt(0, "G"), ChordAt(18, "D"), ChordAt(30, "Em")),
+            lyric = "Oh, Maya says I'm lacking in depth",
+        )
+        assertEquals(
+            listOf(
+                SheetSegment("G", "Oh,"),
+                SheetSegment(null, "Maya"),
+                SheetSegment(null, "says"),
+                SheetSegment(null, "I'm"),
+                SheetSegment("D", "lacking"),
+                SheetSegment(null, "in"),
+                SheetSegment("Em", "depth"),
+            ),
+            sheetLineSegments(line, 0),
+        )
+    }
+
+    @Test
+    fun `segments transpose with the sheet`() {
+        val line = SheetLine.ChordsAndLyric(
+            chords = listOf(ChordAt(0, "A"), ChordAt(8, "Bm")),
+            lyric = "In many ways",
+        )
+        assertEquals(
+            listOf(
+                SheetSegment("B", "In"),
+                SheetSegment(null, "many"),
+                SheetSegment("C#m", "ways"),
+            ),
+            sheetLineSegments(line, 2),
+        )
+    }
+
+    @Test
+    fun `a chord-only line and a separator line come back as chords alone`() {
+        val run = SheetLine.ChordsAndLyric(
+            chords = listOf(ChordAt(0, "Em9"), ChordAt(5, "D/F#"), ChordAt(11, "G")),
+            lyric = "",
+        )
+        assertEquals(
+            listOf(
+                SheetSegment("Em9", ""),
+                SheetSegment("D/F#", ""),
+                SheetSegment("G", ""),
+            ),
+            sheetLineSegments(run, 0),
+        )
+        // "G - Am - C - G" inline: the lyric is only the separators.
+        val separators = parseChordContent("[ch]G[/ch] - [ch]Am[/ch] - [ch]C[/ch] - [ch]G[/ch]")
+            .single() as SheetLine.ChordsAndLyric
+        assertEquals(
+            listOf(
+                SheetSegment("G", ""),
+                SheetSegment("Am", ""),
+                SheetSegment("C", ""),
+                SheetSegment("G", ""),
+            ),
+            sheetLineSegments(separators, 0),
+        )
+    }
+
+    @Test
+    fun `intro chords stand before the word and a second chord follows it`() {
+        // Hombre Al Agua's intro: two chords, then the repeat mark.
+        val intro = parseChordContent("[ch]E[/ch]  [ch]Em7[/ch]  [ch]A/E[/ch]  x2,  [ch]E[/ch]")
+            .single() as SheetLine.ChordsAndLyric
+        assertEquals(
+            listOf(
+                SheetSegment("E", ""),
+                SheetSegment("Em7", ""),
+                SheetSegment("A/E", "x2,"),
+                SheetSegment("E", ""),
+            ),
+            sheetLineSegments(intro, 0),
+        )
+    }
+
+    @Test
+    fun `a plain lyric line is just its words`() {
+        val line = SheetLine.ChordsAndLyric(emptyList(), "una línea sin acordes")
+        assertEquals(
+            listOf(
+                SheetSegment(null, "una"),
+                SheetSegment(null, "línea"),
+                SheetSegment(null, "sin"),
+                SheetSegment(null, "acordes"),
+            ),
+            sheetLineSegments(line, 0),
+        )
+    }
 }

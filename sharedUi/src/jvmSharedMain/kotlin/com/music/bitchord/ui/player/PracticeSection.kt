@@ -3,19 +3,26 @@ package com.music.bitchord.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.DragInteraction
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -25,14 +32,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.chords.ChordSheet
@@ -41,7 +51,11 @@ import com.music.bitchord.data.chords.PracticeState
 import com.music.bitchord.data.chords.SetlistSong
 import com.music.bitchord.data.chords.SheetLine
 import com.music.bitchord.data.chords.activeChordIndex
+import com.music.bitchord.data.chords.activeSheetIndex
 import com.music.bitchord.data.chords.chordFollowTimes
+import com.music.bitchord.data.chords.findChordDiagram
+import com.music.bitchord.data.chords.findToneRecipe
+import com.music.bitchord.data.chords.fingeringFromSheet
 import com.music.bitchord.data.chords.loopBackTarget
 import com.music.bitchord.data.chords.matchSheetTimes
 import com.music.bitchord.data.chords.practiceSections
@@ -67,6 +81,31 @@ internal object PracticeStrings {
     const val sequenceNoChords = "Esta hoja no tiene acordes"
     const val sheetTitle = "Acordes de la canción"
     const val sheetHint = "La hoja completa: transponer, seguir y tocar un acorde para ver su diagrama."
+    const val sheetSource = "Acordes · Free Chord Book"
+    const val sheetLoading = "Buscando acordes…"
+    const val sheetNotFound = "Sin acordes para esta canción"
+    const val sheetNotFoundHint =
+        "Free Chord Book todavía no tiene la hoja de esta canción. Prueba con otra."
+    const val sheetError =
+        "No se pudieron cargar los acordes. Revisa tu conexión e inténtalo de nuevo."
+    const val sheetRetry = "Reintentar"
+    const val transposeLabel = "Transponer"
+    const val transposeReset = "Reiniciar"
+    const val followLabel = "Seguir"
+    const val followingLabel = "Siguiendo"
+    const val scrollStart = "Desplazar"
+    const val scrollStop = "Parar"
+    const val diagramHint = "Toca un acorde para ver cómo se toca"
+    const val diagramMissingPrefix = "Todavía no hay diagrama para "
+    const val closeLabel = "Cerrar"
+    const val toneNotFound = "Todavía no hay notas de tono para esta canción"
+    const val toneNotFoundHint =
+        "Aquí solo aparecen canciones con equipo documentado; nada se inventa."
+    const val toneConsensus = "Consenso de la comunidad, no un ajuste exacto"
+    const val toneChain = "Cadena de efectos"
+    const val toneGuitar = "Guitarra"
+    const val toneAmp = "Amplificador"
+    const val toneSourcePrefix = "Fuente: "
     const val toneTitle = "Tono"
     const val toneHint = "La guitarra, los pedales y el ampli de esta canción."
     const val perfTitle = "Modo rendimiento"
@@ -136,10 +175,11 @@ internal object PracticeStrings {
     const val setlistsInList = "Ya está en esta lista"
 }
 
-/** The sheet's load, local to this section — the chords panel keeps its own. */
+/** The sheet's load, shared by every block that reads the chords. */
 private sealed interface PracticeSheetState {
     data object Loading : PracticeSheetState
     data object NotFound : PracticeSheetState
+    data object Error : PracticeSheetState
     data class Loaded(val sheet: ChordSheet) : PracticeSheetState
 }
 
@@ -154,6 +194,10 @@ private data class FollowSnapshot(
     val nextSeqIndex: Int?,
 )
 
+/** Pixels the sheet moves per tick at 1x speed; a tick is [AUTOSCROLL_TICK_MS]. */
+private const val AUTOSCROLL_TICK_MS = 50L
+private const val AUTOSCROLL_PX_PER_TICK = 2f
+
 /**
  * The practice section: every practice tool for the song now playing, in
  * one organised place, opened from the player's ⋯ menu — not a tab inside
@@ -163,16 +207,24 @@ private data class FollowSnapshot(
  * chord sheet, the tone recipe, repeat one section (slow it down, loop
  * it), scales for soloing, the tuner and the metronome, recording
  * yourself, singing in tune, the setlists, and the offline-chords note.
- * The sequence, the scales and the practice mode share one sheet load:
- * the chords are fetched once here and read by the blocks that need
- * them. The full sheet keeps its own load — the same one the lyrics
- * panel used to run — which reads the same on-disk cache, so the song
- * is not fetched twice over the network.
+ * The sequence, the sheet, the scales and the practice mode share one
+ * sheet load: the chords are fetched once here and read by the blocks
+ * that need them.
  *
- * Performance: the playhead is polled every 250 ms, but the ticking state
+ * One list scrolls the whole screen, and every block is items in it —
+ * the sequence a flowing row of chips, each sheet line an item of its
+ * own. It used to nest a lazy grid and two fixed-height lazy lists
+ * inside this list, and while the page scrolled they measured and drew
+ * in the wrong places: chips landed over the sheet's heading, lines
+ * over each other, and three scrollers fought for the same drag. With
+ * one list there is nothing to fight and nothing to land wrong.
+ *
+ * Performance: the playhead is polled every 100 ms, but the ticking state
  * lives in [rememberFollowSnapshot] and is only read inside the two small
  * blocks that need it (the sequence highlight and the singer). The rest
  * of the section — the fretboard above all — never recomposes on a tick.
+ * The sheet's own follow reads the same clock and only re-renders the
+ * two lines whose highlight changed.
  */
 @Composable
 internal fun PracticeSection(
@@ -192,21 +244,25 @@ internal fun PracticeSection(
     isPlaying: Boolean = false,
     showHeader: Boolean = true,
 ) {
-    var sheetState by remember(trackKey) { mutableStateOf<PracticeSheetState>(PracticeSheetState.Loading) }
-    LaunchedEffect(trackKey) {
+    var retryNonce by remember { mutableIntStateOf(0) }
+    var sheetState by remember(trackKey) {
+        mutableStateOf<PracticeSheetState>(PracticeSheetState.Loading)
+    }
+    LaunchedEffect(trackKey, retryNonce) {
         sheetState = PracticeSheetState.Loading
         sheetState = try {
             val found = ChordsRepository.chordsFor(
                 videoId = trackKey,
                 title = title,
                 artist = artist,
+                forceRefresh = retryNonce > 0,
             )
             if (found != null) PracticeSheetState.Loaded(found.sheet)
             else PracticeSheetState.NotFound
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            PracticeSheetState.NotFound
+            PracticeSheetState.Error
         }
     }
     val sheet = (sheetState as? PracticeSheetState.Loaded)?.sheet
@@ -250,7 +306,7 @@ internal fun PracticeSection(
     val followPositionMs = remember(followClock) {
         followClock?.let { clock -> { clock.longValue } }
     }
-    val follow = rememberFollowSnapshot(
+    val followSnapshot = rememberFollowSnapshot(
         sheet, chordTimes, followAvailable, followClock, playhead, sequence, flatChords,
     )
 
@@ -278,6 +334,7 @@ internal fun PracticeSection(
     val offlineSaved = remember(sheetState, trackKey) {
         sheet != null && ChordsRepository.isCachedOnDisk(trackKey)
     }
+    val toneRecipe = remember(trackKey, title, artist) { findToneRecipe(artist, title) }
 
     // Practice mode's state and its two loops: the speed follows the
     // section, the loop jumps the playhead back at the section's end.
@@ -309,261 +366,462 @@ internal fun PracticeSection(
 
     val performanceMode by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        // The full-screen practice screen carries its own top bar with the
-        // title and the song, so the section's header is skipped there.
-        if (showHeader) {
-            item {
-                Text(
-                    text = PracticeStrings.sectionTitle,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                )
-                Text(
-                    text = "$title · $artist",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-                Text(
-                    text = PracticeStrings.sectionHint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                )
+    // The sheet's own controls. They lived in a panel with a list of its
+    // own; now the sheet's lines are items of this list, so its state
+    // lives here with the list it scrolls.
+    var transpose by remember(trackKey) { mutableIntStateOf(0) }
+    var autoScroll by remember(trackKey) { mutableStateOf(false) }
+    var speed by remember(trackKey) { mutableFloatStateOf(1f) }
+    var follow by remember(trackKey) { mutableStateOf(false) }
+    // Set when the reader taps Following: that tap means "take me to the
+    // line being sung", even from the top of the page. Follow switching
+    // itself on when the timing lands means no such thing — it only
+    // keeps the line in view once the sheet is on screen, so opening
+    // practice mid-song does not yank the page away from the sequence.
+    var followJump by remember(trackKey) { mutableStateOf(false) }
+    var activeLineIndex by remember(trackKey) { mutableStateOf<Int?>(null) }
+    var diagramChord by remember(trackKey) { mutableStateOf<String?>(null) }
+    val listState = remember(trackKey) { LazyListState() }
+
+    // Where the sheet's lines start in the one list: header (when shown),
+    // performance, sequence and the sheet heading come first, then the
+    // sheet's title, controls and chord palette when it has loaded.
+    // The follow and the auto-scroll aim with this, so it is counted in
+    // one place and the items below are emitted in exactly this order.
+    val sheetLinesStart = (if (showHeader) 1 else 0) + 3 +
+        (if (sheetState is PracticeSheetState.Loaded) 3 else 0)
+    val sheetLinesStartState = rememberUpdatedState(sheetLinesStart)
+    val sheetLineCountState = rememberUpdatedState(sheet?.lines?.size ?: 0)
+
+    // Follow exists only when a line matched the synced lyrics; when it
+    // lands, it starts on — the reader opened practice to play along.
+    LaunchedEffect(followAvailable) {
+        if (followAvailable) follow = true
+    }
+    // The line being sung, sampled on the lyrics' frame clock: the
+    // highlight moves where the vocal is, not half a second behind it.
+    LaunchedEffect(follow, followTimes, playhead, followPositionMs) {
+        while (follow) {
+            val nowMs = followPositionMs?.invoke() ?: playhead?.positionMs
+            activeLineIndex = nowMs?.let { activeSheetIndex(followTimes, it) }
+            delay(100L)
+        }
+    }
+    // The page lowers itself to the line being sung, the line landing a
+    // third of the way down instead of snapped to the very top — but
+    // only while the sheet is on screen, or when the reader just asked
+    // for it with the Following button. A reader up at the sequence is
+    // reading the sequence; the page stays where they put it.
+    LaunchedEffect(activeLineIndex, follow) {
+        val index = activeLineIndex
+        if (follow && index != null) {
+            val start = sheetLinesStartState.value
+            val end = start + sheetLineCountState.value - 1
+            val sheetVisible = listState.layoutInfo.visibleItemsInfo
+                .any { it.index in start..end }
+            if (sheetVisible || followJump) {
+                followJump = false
+                val offset = (listState.layoutInfo.viewportSize.height / 3)
+                    .coerceAtLeast(0)
+                listState.animateScrollToItem(start + index, scrollOffset = -offset)
             }
         }
+    }
+    // A hand on the page stops the auto-scroll and the follow: the
+    // reader needs the sheet to stay put so they can find their place
+    // again. A drag is the reader saying "I am looking somewhere else".
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                autoScroll = false
+                follow = false
+            }
+        }
+    }
+    // The sheet scrolls itself while auto-scroll runs: a small nudge
+    // every tick, so it reads as one smooth movement rather than a jump
+    // every second. It stops when the sheet's last line is on screen —
+    // the sections below it are not part of the song.
+    LaunchedEffect(autoScroll, speed) {
+        while (autoScroll) {
+            delay(AUTOSCROLL_TICK_MS)
+            val end = sheetLinesStartState.value + sheetLineCountState.value - 1
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()
+            val sheetDone = lastVisible != null &&
+                lastVisible.index >= end &&
+                lastVisible.offset + lastVisible.size <= info.viewportEndOffset
+            if (!listState.canScrollForward || sheetDone) {
+                autoScroll = false
+            } else {
+                listState.scrollBy(AUTOSCROLL_PX_PER_TICK * speed)
+            }
+        }
+    }
 
-        // Performance mode first, so it is easy to find on a phone that lags.
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    PracticeSubheading(PracticeStrings.perfTitle)
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            // The full-screen practice screen carries its own top bar with
+            // the title and the song, so the section's header is skipped
+            // there.
+            if (showHeader) {
+                item(key = "header") {
                     Text(
-                        text = PracticeStrings.perfHint,
+                        text = PracticeStrings.sectionTitle,
+                        style = MaterialTheme.typography.titleLarge
+                            .copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "$title · $artist",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Text(
+                        text = PracticeStrings.sectionHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                     )
                 }
-                Switch(
-                    checked = performanceMode,
-                    onCheckedChange = { PlayerSettings.setReduceAnimation(it) },
+            }
+
+            // Performance mode first, so it is easy to find on a phone
+            // that lags.
+            item(key = "performance") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        PracticeSubheading(PracticeStrings.perfTitle)
+                        Text(
+                            text = PracticeStrings.perfHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.6f),
+                        )
+                    }
+                    Switch(
+                        checked = performanceMode,
+                        onCheckedChange = { PlayerSettings.setReduceAnimation(it) },
+                    )
+                }
+                Text(
+                    text = if (performanceMode) {
+                        PracticeStrings.perfOn
+                    } else {
+                        PracticeStrings.perfOff
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            Text(
-                text = if (performanceMode) PracticeStrings.perfOn else PracticeStrings.perfOff,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
 
-        // The song's chord progression, in order — even without synced
-        // timing. With timing, the chord sounding now is marked and the
-        // next one carries a border.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.sequenceTitle)
-            Text(
-                text = PracticeStrings.sequenceHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            when {
-                sheet == null -> Text(
-                    text = PracticeStrings.sequenceNoSheet,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.55f),
-                )
-
-                sequence.isEmpty() -> Text(
-                    text = PracticeStrings.sequenceNoChords,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.55f),
-                )
-
-                else -> {
-                    val snapshot = follow.value
-                    ChordSequence(
-                        sequence = sequence,
-                        currentIndex = snapshot.currentSeqIndex,
-                        nextIndex = snapshot.nextSeqIndex,
+            // The song's chord progression, in order — even without
+            // synced timing. With timing, the chord sounding now is
+            // marked and the next one carries a border.
+            item(key = "sequence") {
+                PracticeBlockHeading(PracticeStrings.sequenceTitle, PracticeStrings.sequenceHint)
+                when {
+                    sheet == null -> Text(
+                        text = PracticeStrings.sequenceNoSheet,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.55f),
                     )
-                    if (followAvailable) {
+
+                    sequence.isEmpty() -> Text(
+                        text = PracticeStrings.sequenceNoChords,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.55f),
+                    )
+
+                    else -> {
+                        val snapshot = followSnapshot.value
+                        ChordSequence(
+                            sequence = sequence,
+                            currentIndex = snapshot.currentSeqIndex,
+                            nextIndex = snapshot.nextSeqIndex,
+                        )
+                        if (followAvailable) {
+                            Text(
+                                text = PracticeStrings.sequenceFollowHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.55f),
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // The full chord sheet: transpose, follow, tap a chord for
+            // its diagram. Its lines are items of this list, so the
+            // sheet scrolls with the page instead of inside a box of
+            // its own.
+            item(key = "sheet-heading") {
+                PracticeBlockHeading(PracticeStrings.sheetTitle, PracticeStrings.sheetHint)
+            }
+            when (val current = sheetState) {
+                PracticeSheetState.Loading -> item(key = "sheet-loading") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator(
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                        Spacer(Modifier.height(12.dp))
                         Text(
-                            text = PracticeStrings.sequenceFollowHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.55f),
-                            modifier = Modifier.padding(top = 8.dp),
+                            text = PracticeStrings.sheetLoading,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+
+                PracticeSheetState.NotFound -> item(key = "sheet-not-found") {
+                    ChordsMessage(
+                        text = PracticeStrings.sheetNotFound,
+                        hint = PracticeStrings.sheetNotFoundHint,
+                    )
+                }
+
+                PracticeSheetState.Error -> item(key = "sheet-error") {
+                    ChordsMessage(
+                        text = PracticeStrings.sheetError,
+                        onRetry = { retryNonce++ },
+                    )
+                }
+
+                is PracticeSheetState.Loaded -> {
+                    item(key = "sheet-title") {
+                        Column {
+                            Text(
+                                text = "${current.sheet.title} · ${current.sheet.artist}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White.copy(alpha = 0.6f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 2.dp),
+                            )
+                            Text(
+                                text = PracticeStrings.sheetSource,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.4f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp),
+                            )
+                        }
+                    }
+                    item(key = "sheet-controls") {
+                        ChordsControlBar(
+                            transpose = transpose,
+                            onTranspose = { transpose = it },
+                            autoScroll = autoScroll,
+                            onAutoScrollChange = {
+                                autoScroll = it
+                                if (it) follow = false
+                            },
+                            speed = speed,
+                            onSpeedChange = { speed = it },
+                            followAvailable = followAvailable,
+                            follow = follow,
+                            onFollowChange = {
+                                follow = it
+                                followJump = it
+                                if (it) autoScroll = false
+                            },
+                        )
+                    }
+                    item(key = "sheet-chips") {
+                        ChordChipsRow(
+                            sheet = current.sheet,
+                            transpose = transpose,
+                            onChordClick = { diagramChord = it },
+                        )
+                    }
+                    itemsIndexed(
+                        items = current.sheet.lines,
+                        key = { index, _ -> "sheet-line-$index" },
+                    ) { index, line ->
+                        SheetLineItem(
+                            line = line,
+                            isActive = follow && index == activeLineIndex,
+                            transpose = transpose,
                         )
                     }
                 }
             }
-        }
 
-        // The full chord sheet: transpose, follow, tap a chord for its
-        // diagram. A fixed height, so the sheet scrolls inside its own
-        // area instead of fighting the section's scroll.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.sheetTitle)
-            Text(
-                text = PracticeStrings.sheetHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            ChordsPanel(
-                trackKey = trackKey,
-                title = title,
-                artist = artist,
-                active = true,
-                onScrollingChange = {},
-                modifier = Modifier.fillMaxWidth().height(520.dp),
-                lyrics = lyrics,
-                playhead = playhead,
-                durationMs = durationMs,
-                followPositionMs = followPositionMs,
-            )
-        }
+            // The tone recipe for this song: guitar, pedals, amp.
+            item(key = "tone-heading") {
+                PracticeBlockHeading(PracticeStrings.toneTitle, PracticeStrings.toneHint)
+            }
+            toneItems(toneRecipe)
 
-        // The tone recipe for this song: guitar, pedals, amp.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.toneTitle)
-            Text(
-                text = PracticeStrings.toneHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 8.dp),
+            // Repeat one section, slow it down, loop it.
+            practiceModeItems(
+                sections = sections,
+                state = practiceState,
+                onStateChange = { practiceState = it },
+                onSeekToMs = onSeekToMs,
             )
-            TonePanel(
-                trackKey = trackKey,
-                title = title,
-                artist = artist,
-                modifier = Modifier.fillMaxWidth().height(360.dp),
-            )
-        }
 
-        // Repeat one section, slow it down, loop it.
-        practiceModeItems(
-            sections = sections,
-            state = practiceState,
-            onStateChange = { practiceState = it },
-            onSeekToMs = onSeekToMs,
-        )
-
-        // Scales for soloing over this song, in the song's own key.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.scalesTitle)
-            Text(
-                text = PracticeStrings.scalesHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-            Text(
-                text = if (detectedKey != null) {
-                    PracticeStrings.scalesKeyPrefix +
-                        keyNameEs(detectedKey.tonicPc, detectedKey.isMinor)
-                } else {
-                    PracticeStrings.scalesKeyUnknown
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            ScaleDiagrams(
-                initialRootPc = initialRoot,
-                initialScale = initialScale,
-                modifier = Modifier.fillMaxWidth(),
-                resetKey = trackKey,
-            )
-        }
-
-        // Tuner and metronome: the existing sheets, opened from here.
-        if (onOpenTuner != null || onOpenMetronome != null) {
-            item {
-                Spacer(Modifier.height(20.dp))
-                PracticeSubheading(PracticeStrings.tunerMetroTitle)
+            // Scales for soloing over this song, in the song's own key.
+            item(key = "scales") {
+                PracticeBlockHeading(PracticeStrings.scalesTitle, PracticeStrings.scalesHint)
                 Text(
-                    text = PracticeStrings.tunerMetroHint,
+                    text = if (detectedKey != null) {
+                        PracticeStrings.scalesKeyPrefix +
+                            keyNameEs(detectedKey.tonicPc, detectedKey.isMinor)
+                    } else {
+                        PracticeStrings.scalesKeyUnknown
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                ScaleDiagrams(
+                    initialRootPc = initialRoot,
+                    initialScale = initialScale,
+                    modifier = Modifier.fillMaxWidth(),
+                    resetKey = trackKey,
+                )
+            }
+
+            // Tuner and metronome: the existing sheets, opened from here.
+            if (onOpenTuner != null || onOpenMetronome != null) {
+                item(key = "tuner-metronome") {
+                    PracticeBlockHeading(PracticeStrings.tunerMetroTitle, PracticeStrings.tunerMetroHint)
+                    if (onOpenTuner != null) {
+                        PracticeToolRow(
+                            label = PracticeStrings.tunerEntry,
+                            onClick = onOpenTuner,
+                        )
+                    }
+                    if (onOpenMetronome != null) {
+                        PracticeToolRow(
+                            label = PracticeStrings.metronomeEntry,
+                            onClick = onOpenMetronome,
+                        )
+                    }
+                }
+            }
+
+            // Record yourself playing over the song.
+            item(key = "record") {
+                PracticeBlockHeading(PracticeStrings.recordTitle)
+                RecordTake(
+                    micHost = micHost,
+                    onStopOtherMicUse = { micHost?.stopListening() },
+                    stopSignal = stopRecordSignal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // Sing in tune with the chord sounding now.
+            item(key = "sing") {
+                PracticeBlockHeading(PracticeStrings.singTitle)
+                SingInTune(
+                    currentChord = followSnapshot.value.currentChord,
+                    micHost = micHost,
+                    onStopOtherMicUse = { stopRecordSignal++ },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // The setlists.
+            if (setlistHost != null) {
+                item(key = "setlists") {
+                    PracticeDivider()
+                    SetlistsPanel(
+                        host = setlistHost,
+                        currentSong = SetlistSong(
+                            videoId = trackKey,
+                            title = title,
+                            artist = artist,
+                        ),
+                    )
+                }
+            }
+
+            // Offline chords: whether this sheet is already on the phone.
+            item(key = "offline") {
+                PracticeBlockHeading(PracticeStrings.offlineTitle)
+                Text(
+                    text = when {
+                        sheet == null -> PracticeStrings.offlineNone
+                        offlineSaved -> PracticeStrings.offlineSaved
+                        else -> PracticeStrings.offlineNotSaved
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier.padding(bottom = 4.dp),
                 )
-                if (onOpenTuner != null) {
-                    PracticeToolRow(
-                        label = PracticeStrings.tunerEntry,
-                        onClick = onOpenTuner,
-                    )
-                }
-                if (onOpenMetronome != null) {
-                    PracticeToolRow(
-                        label = PracticeStrings.metronomeEntry,
-                        onClick = onOpenMetronome,
-                    )
-                }
+                Spacer(Modifier.height(16.dp))
             }
         }
 
-        // Record yourself playing over the song.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.recordTitle)
-            RecordTake(
-                micHost = micHost,
-                onStopOtherMicUse = { micHost?.stopListening() },
-                stopSignal = stopRecordSignal,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // Sing in tune with the chord sounding now.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.singTitle)
-            SingInTune(
-                currentChord = follow.value.currentChord,
-                micHost = micHost,
-                onStopOtherMicUse = { stopRecordSignal++ },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        // The setlists.
-        if (setlistHost != null) {
-            item {
-                Spacer(Modifier.height(20.dp))
-                SetlistsPanel(
-                    host = setlistHost,
-                    currentSong = SetlistSong(videoId = trackKey, title = title, artist = artist),
-                )
-            }
-        }
-
-        // Offline chords: whether this sheet is already on the phone.
-        item {
-            Spacer(Modifier.height(20.dp))
-            PracticeSubheading(PracticeStrings.offlineTitle)
-            Text(
-                text = when {
-                    sheet == null -> PracticeStrings.offlineNone
-                    offlineSaved -> PracticeStrings.offlineSaved
-                    else -> PracticeStrings.offlineNotSaved
+        // The diagram opens over the page: tapping a chord chip shows
+        // how it is played, without leaving the song.
+        val diagram = diagramChord
+        if (diagram != null) {
+            // The table first; the sheet's own fingering head second —
+            // a slash chord like A/E is not in the table, but the sheet
+            // prints how it is played (077650).
+            ChordDiagramOverlay(
+                chordName = diagram,
+                fingering = remember(diagram, sheet, transpose) {
+                    findChordDiagram(diagram)
+                        ?: sheet?.let { fingeringFromSheet(it, diagram, transpose) }
                 },
+                onDismiss = { diagramChord = null },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** The line that separates one practice block from the one above it. */
+@Composable
+internal fun PracticeDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, bottom = 16.dp)
+            .height(1.dp)
+            .background(Color.White.copy(alpha = 0.12f)),
+    )
+}
+
+/**
+ * A block's heading: the divider, the title, and what the block is
+ * for. Every block opens the same way, so in a screen this long it is
+ * always clear where one tool ends and the next begins.
+ */
+@Composable
+internal fun PracticeBlockHeading(title: String, hint: String? = null) {
+    Column {
+        PracticeDivider()
+        PracticeSubheading(title)
+        if (hint != null) {
+            Text(
+                text = hint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(bottom = 8.dp),
             )
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -604,18 +862,19 @@ private fun PracticeToolRow(label: String, onClick: () -> Unit) {
 }
 
 /**
- * The progression as a lazy grid of chips: the chord sounding now
+ * The progression as a flowing row of chips: the chord sounding now
  * filled in the accent colour, the next one with an accent border, the
  * rest plain. No timing, no highlight — the sequence still reads, which
  * is the point: a song without synced lyrics still has a progression.
  *
- * Lazy on purpose: the old flowing row composed all sixty-odd chips at
- * once, and every follow tick recomposed them again. The grid only
- * composes the rows on screen, and each chip is its own skippable
- * composable — a tick re-renders the two chips that changed, not the
- * grid. The grid scrolls inside a fixed height instead of fighting the
- * section's scroll.
+ * A flowing row inside the page's one list, not a lazy grid of its own:
+ * the grid nested in the list drew its chips over the blocks below it
+ * while the page scrolled, and its fixed-height box fought the page
+ * for every drag. The chips are small and each is its own skippable
+ * composable — a follow tick re-renders the two chips that changed,
+ * not the row.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChordSequence(
     sequence: List<SequenceChord>,
@@ -623,17 +882,12 @@ private fun ChordSequence(
     nextIndex: Int?,
     modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(48.dp),
-        modifier = modifier.fillMaxWidth().height(280.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        items(
-            count = sequence.size,
-            key = { it },
-        ) { index ->
-            val entry = sequence[index]
+        sequence.forEachIndexed { index, entry ->
             ChordChip(
                 chord = entry.chord,
                 isCurrent = index == currentIndex,
@@ -648,7 +902,7 @@ private fun ChordSequence(
 private fun ChordChip(chord: String, isCurrent: Boolean, isNext: Boolean) {
     Box(
         modifier = Modifier
-            .fillMaxWidth()
+            .widthIn(min = 42.dp)
             .background(
                 color = if (isCurrent) MaterialTheme.colorScheme.primary
                 else Color.White.copy(alpha = 0.10f),
@@ -661,16 +915,17 @@ private fun ChordChip(chord: String, isCurrent: Boolean, isNext: Boolean) {
                     shape = RoundedCornerShape(8.dp),
                 ) else Modifier,
             )
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = chord,
-            style = MaterialTheme.typography.bodyLarge.copy(
+            style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
             ),
             color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.9f),
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

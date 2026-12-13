@@ -43,22 +43,11 @@ internal fun LazyListScope.practiceModeItems(
     onStateChange: (PracticeState) -> Unit,
     onSeekToMs: ((Long) -> Unit)?,
 ) {
-    item {
-        Text(
-            text = PracticeStrings.modeTitle,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = Color.White,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
-        Text(
-            text = PracticeStrings.modeHint,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.White.copy(alpha = 0.6f),
-            modifier = Modifier.padding(bottom = 12.dp),
-        )
+    item(key = "practice-mode-heading") {
+        PracticeBlockHeading(PracticeStrings.modeTitle, PracticeStrings.modeHint)
     }
     if (sections.isEmpty()) {
-        item {
+        item(key = "practice-mode-empty") {
             Text(
                 text = PracticeStrings.modeNoSections,
                 style = MaterialTheme.typography.titleMedium,
@@ -72,7 +61,10 @@ internal fun LazyListScope.practiceModeItems(
             )
         }
     } else {
-        items(sections) { section ->
+        items(
+            sections,
+            key = { "practice-section-${it.title}-${it.startMs}" },
+        ) { section ->
             val selected = state.section == section
             Row(
                 modifier = Modifier
@@ -115,7 +107,7 @@ internal fun LazyListScope.practiceModeItems(
             }
         }
         if (state.section != null) {
-            item {
+            item(key = "practice-mode-speed") {
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
