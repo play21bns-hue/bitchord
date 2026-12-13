@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -305,11 +307,15 @@ internal fun ChordsPanel(
         }
     }
     // The sheet lowers itself to the line being sung, the same way the
-    // lyrics panel holds the sung line mid-panel.
+    // lyrics panel holds the sung line mid-panel: the line lands a third
+    // of the way down the sheet, not snapped to the very top — a jump to
+    // the top on every line read as the sheet stuttering while the song
+    // plays.
     LaunchedEffect(activeIndex, follow) {
         val index = activeIndex
         if (follow && index != null) {
-            listState.animateScrollToItem(index)
+            val offset = (listState.layoutInfo.viewportSize.height / 3).coerceAtLeast(0)
+            listState.animateScrollToItem(index, scrollOffset = offset)
         }
     }
 
@@ -442,10 +448,26 @@ internal fun ChordsPanel(
 }
 
 /**
- * The chords this sheet uses, as a scrollable row of chips: tapping
- * one opens its diagram. Transposed with the sheet, so the chip names
- * the chord as it is drawn.
+ * Every distinct chord this sheet uses, in order of first appearance,
+ * transposed with the sheet. A song is more than its first three chords:
+ * Someday uses A, Bm, D, E and F#m, and the palette has to show all five.
  */
+internal fun distinctChordNames(sheet: ChordSheet, transpose: Int): List<String> =
+    sheet.lines.filterIsInstance<SheetLine.ChordsAndLyric>()
+        .flatMap { it.chords }
+        .map { transposeChord(it.chord, transpose) }
+        .distinct()
+
+/**
+ * The chords this sheet uses, as chips that wrap onto as many rows as
+ * they need: tapping one opens its diagram. Transposed with the sheet,
+ * so the chip names the chord as it is drawn.
+ *
+ * It used to be one horizontally scrolling row, and the chords past the
+ * screen edge — E and F#m in Someday — never showed up unless the reader
+ * happened to swipe it. Now they are all on screen at once.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChordChipsRow(
     sheet: ChordSheet,
@@ -453,36 +475,35 @@ private fun ChordChipsRow(
     onChordClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val chordNames = remember(sheet, transpose) {
-        sheet.lines.filterIsInstance<SheetLine.ChordsAndLyric>()
-            .flatMap { it.chords }
-            .map { transposeChord(it.chord, transpose) }
-            .distinct()
-    }
+    val chordNames = remember(sheet, transpose) { distinctChordNames(sheet, transpose) }
     if (chordNames.isEmpty()) return
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(Res.string.chords_diagram_hint),
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.45f),
-            modifier = Modifier.padding(end = 4.dp),
+            modifier = Modifier.padding(bottom = 2.dp),
         )
-        for (name in chordNames) {
-            TextButton(
-                onClick = { onChordClick(name) },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            for (name in chordNames) {
+                TextButton(
+                    onClick = { onChordClick(name) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }
@@ -571,7 +592,10 @@ private fun ChordsControlBar(
             // Follow is the timed scroll's replacement, not its companion:
             // one moves the sheet by the clock, the other by the song.
             if (followAvailable) {
-                TextButton(onClick = { onFollowChange(!follow) }) {
+                TextButton(
+                    onClick = { onFollowChange(!follow) },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                ) {
                     Text(
                         stringResource(
                             if (follow) Res.string.chords_following
@@ -579,15 +603,25 @@ private fun ChordsControlBar(
                         ),
                         color = if (follow) MaterialTheme.colorScheme.primary
                         else Color.White.copy(alpha = 0.85f),
+                        // The bar is crowded: without this the label
+                        // wraps mid-word ("Follow-" / "ing") on a phone.
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
-            TextButton(onClick = { onAutoScrollChange(!autoScroll) }) {
+            TextButton(
+                onClick = { onAutoScrollChange(!autoScroll) },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+            ) {
                 Text(
                     stringResource(
                         if (autoScroll) Res.string.chords_scroll_stop
                         else Res.string.chords_scroll_start,
                     ),
+                    // "Auto-scroll" used to split as "Auto-scr" / "oll".
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -633,6 +667,11 @@ private fun ChordStepButton(label: String, onClick: () -> Unit) {
  * The sheet itself: chords over their lyric line in a monospace face, so a
  * chord at its column lands over the syllable it belongs to; section
  * markers in the accent colour; blank lines kept so the verses stay apart.
+ *
+ * Each line is its own skippable composable with a stable key: the follow
+ * only changes which line is active, so a highlight change re-renders the
+ * two lines that changed, not every line on screen. The chord row is built
+ * once per line and transpose, not on every recomposition.
  */
 @Composable
 private fun ChordsSheetList(
@@ -647,50 +686,85 @@ private fun ChordsSheetList(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
     ) {
-        itemsIndexed(sheet.lines) { index, line ->
-            when (line) {
-                is SheetLine.Blank -> Spacer(Modifier.height(10.dp))
-                is SheetLine.Header -> Text(
-                    text = line.text,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
+        itemsIndexed(
+            items = sheet.lines,
+            key = { index, line -> "$index:${line.hashCode()}" },
+        ) { index, line ->
+            SheetLineItem(
+                line = line,
+                isActive = index == activeIndex,
+                transpose = transpose,
+            )
+        }
+    }
+}
 
-                is SheetLine.ChordsAndLyric -> Column(
-                    Modifier
-                        .fillMaxWidth()
-                        // The line being sung, held out from the rest of the
-                        // sheet: a wash behind it, and its words at full
-                        // brightness while the others sit a step dimmer.
-                        .background(
-                            color = if (index == activeIndex) Color.White.copy(alpha = 0.09f)
-                            else Color.Transparent,
-                            shape = RoundedCornerShape(6.dp),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    if (line.chords.isNotEmpty()) {
-                        Text(
-                            text = buildChordRow(line.chords, transpose),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    if (line.lyric.isNotBlank()) {
-                        Text(
-                            text = line.lyric,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
-                            ),
-                            color = Color.White.copy(alpha = if (index == activeIndex) 1f else 0.9f),
-                        )
-                    }
+/** One line of the sheet, skippable on its own. */
+@Composable
+private fun SheetLineItem(
+    line: SheetLine,
+    isActive: Boolean,
+    transpose: Int,
+    modifier: Modifier = Modifier,
+) {
+    when (line) {
+        is SheetLine.Blank -> Spacer(Modifier.height(10.dp))
+        is SheetLine.Header -> Text(
+            text = line.text,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(vertical = 6.dp),
+        )
+
+        is SheetLine.ChordsAndLyric -> {
+            // The chord row is built once per line and transpose.
+            val chordRow = remember(line, transpose) {
+                if (line.chords.isNotEmpty()) buildChordRow(line.chords, transpose) else null
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    // The line being sung, held out from the rest of the
+                    // sheet: a wash behind it, and its words at full
+                    // brightness while the others sit a step dimmer.
+                    .background(
+                        color = if (isActive) Color.White.copy(alpha = 0.09f)
+                        else Color.Transparent,
+                        shape = RoundedCornerShape(6.dp),
+                    )
+                    // The chord row and its lyric scroll together as one
+                    // line, and neither wraps: a long chord row used to
+                    // wrap onto the lyric's line, which read as the chord
+                    // sitting on the lyric — the "overlapped" lines in
+                    // the video. Nothing wraps now, so the row stays
+                    // over its own lyric.
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                if (chordRow != null) {
+                    Text(
+                        text = chordRow,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (line.lyric.isNotBlank()) {
+                    Text(
+                        text = line.lyric,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 15.sp,
+                        ),
+                        color = Color.White.copy(alpha = if (isActive) 1f else 0.9f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
