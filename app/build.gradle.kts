@@ -217,6 +217,20 @@ android {
             applicationIdSuffix = ".benchmark"
             matchingFallbacks += listOf("release")
         }
+        /*
+         * The build that actually goes on the phone from CI: the release
+         * runtime — R8, shrunk resources, not debuggable, baseline profile
+         * applied — under the dev package and the debug key, so it replaces
+         * the dev app instead of sitting beside it like `benchmark` does.
+         * The debug build it replaces was interpreted and verified at
+         * runtime; on a mid-range phone that read as the whole app lagging,
+         * starting above all. `./gradlew assembleDevOptimized`.
+         */
+        create("optimized") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
