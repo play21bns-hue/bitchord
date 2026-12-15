@@ -340,11 +340,17 @@ private val LegacyScrim = Brush.verticalGradient(
 )
 
 /**
- * How long each palette in a [cyclingMeshPalette] is held, which is also how
- * long the fade into it takes — pass it as `colorFadeMillis` so one crossfade
- * runs straight into the next and the colour is never at rest.
+ * How long each palette in a [cyclingMeshPalette] stays before the next
+ * one starts. The crossfade into it takes [MESH_FADE_MILLIS] of that; the
+ * rest of the cycle the mesh rests and costs no frames. The fade used to
+ * run the whole cycle — colour never at rest — which kept a full-screen
+ * gradient redrawing at refresh rate behind the welcome pages and the
+ * sign-in card, on the mid-range phones this app is used on.
  */
-const val MESH_CYCLE_MILLIS = 3_600
+const val MESH_CYCLE_MILLIS = 7_000
+
+/** How long a cycling palette crossfades; pass as `colorFadeMillis`. */
+const val MESH_FADE_MILLIS = 1_800
 
 /**
  * BitChord's own colours, for the surfaces that have no artwork to take them

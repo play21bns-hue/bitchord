@@ -76,7 +76,7 @@ import com.music.bitchord.sharedui.resources.ic_logo
 import org.jetbrains.compose.resources.painterResource
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.player.MeshGradientBackground
-import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
+import com.music.bitchord.ui.player.MESH_FADE_MILLIS
 import com.music.bitchord.ui.player.MeshPalette
 import com.music.bitchord.ui.player.WelcomeMeshPalettes
 import com.music.bitchord.ui.player.cyclingMeshPalette
@@ -114,8 +114,9 @@ fun OnboardingScreen(
         if (signedIn && page == PAGE_CONNECT) onFinish()
     }
 
-    // The mesh never settles on one palette: each crossfade is as long as the
-    // hold, so one runs straight into the next.
+    // The palette wanders and rests between crossfades; the blobs stay
+    // still. A full-screen mesh drifting and fading without pause was the
+    // most expensive thing on the first screen a fresh install shows.
     val palette = cyclingMeshPalette(if (page == PAGE_NAME) WelcomeMeshPalettes else ConnectPalettes)
 
     Box(
@@ -130,9 +131,8 @@ fun OnboardingScreen(
         MeshGradientBackground(
             palette = palette,
             trackKey = page,
-            continuous = true,
-            driftMillis = 6_000,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
+            continuous = false,
+            colorFadeMillis = MESH_FADE_MILLIS,
         )
         // The mesh carries its own light scrim for a player's controls; two
         // full-width buttons and a paragraph want the foot of it a shade deeper.

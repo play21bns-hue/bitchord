@@ -16,7 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import com.music.bitchord.ui.player.MESH_CYCLE_MILLIS
+import com.music.bitchord.ui.player.MESH_FADE_MILLIS
 import com.music.bitchord.ui.player.MeshGradientBackground
 import com.music.bitchord.ui.player.WelcomeMeshPalettes
 import com.music.bitchord.ui.player.cyclingMeshPalette
@@ -852,9 +852,9 @@ fun SignInBanner(
     onSignIn: () -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * Whether the mesh may move. Off, it finishes the fade it is in and rests:
-     * a blurred layer re-drawn every frame is not something to leave running
-     * under a scroll, or under the player where nobody sees it.
+     * Whether the palette may wander. Off, it finishes the fade it is in
+     * and rests — a crossfade is not something to leave running under the
+     * player where nobody sees it.
      */
     motion: Boolean = true,
 ) {
@@ -872,16 +872,16 @@ fun SignInBanner(
             .clip(RoundedCornerShape(22.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onSignIn),
     ) {
-        // A card is a few hundred dp the reader is looking straight at, which
-        // is the case the mesh lets keep moving — see its `continuous` note.
+        // Still blobs, a palette that rests between crossfades, and no
+        // blur pass: the card sits in the home feed, and a blurred layer
+        // redrawing every frame under the scroll was paid for on every
+        // frame of it. The radial falloff already reads soft.
         MeshGradientBackground(
             palette = cyclingMeshPalette(WelcomeMeshPalettes, running = motion),
             modifier = Modifier.matchParentSize(),
-            continuous = true,
-            paused = !motion,
-            driftMillis = 6_000,
-            blurRadius = 36.dp,
-            colorFadeMillis = MESH_CYCLE_MILLIS,
+            continuous = false,
+            blurRadius = 0.dp,
+            colorFadeMillis = MESH_FADE_MILLIS,
         )
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp)) {
             Text(

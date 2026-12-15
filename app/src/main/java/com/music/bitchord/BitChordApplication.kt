@@ -67,6 +67,15 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
+        // What's already saved to Downloads, decoded on its own thread from
+        // the first moment: three JSON blobs whose size follows the size of
+        // someone's download library, in the same preferences file
+        // [AppSettings] is about to open — whoever opens it first pays the
+        // parse, and it should not be the main thread. Joined below, before
+        // PlaylistSync and the orphan reclamation read the record.
+        val recordInit = thread(name = "startup-records") {
+            Downloads.init(this)
+        }
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -128,6 +137,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // all — it is the fix for canvas clips re-fetching the same few
             // seconds of video from the network on every loop.
             CanvasCache.init(this)
+            // Its own preferences file and a schedule to keep in step; the
+            // settings flow already has a default for anything that reads
+            // it before this lands, and the join below still puts the load
+            // ahead of anything that could run a scheduled backup.
+            com.music.bitchord.data.backup.DriveBackup.init(this)
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
@@ -176,20 +190,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // by [Song.toMediaItem], so it has to be open before the restart
         // snapshot below is turned back into queue items.
         OriginalVersion.init(this)
-        // What's already saved to Downloads, and the playlist sync that reads
-        // it. Both parsed on their own thread: [Downloads.init] decodes three
-        // JSON blobs whose size follows the size of someone's download library,
-        // and doing that between process start and the first frame is a cost
-        // that only grows with use.
-        //
-        // Started here rather than in [backgroundInit] because PlaylistSync
-        // reads a setting as well as the record, so it has to follow
-        // [AppSettings.init] above; joined below, so everything after startup —
-        // including the orphan reclamation, which treats the record as its list
-        // of live files — still sees a fully loaded one.
-        val recordInit = thread(name = "startup-records") {
-            Downloads.init(this)
-        }
         // The device's own listening record. Opened here rather than in
         // PlaybackService because the Replay page reads it from the UI side and
         // both live in this process — one owner, one directory.
@@ -224,11 +224,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
         // what lets it read a record that is already loaded rather than racing
-        // the decode.
+        // the decode. It also reads a setting, so it follows [AppSettings.init].
         PlaylistSync.init(this)
-        // Before anything could run a scheduled backup: its worker reads the
-        // account and the schedule this loads.
-        com.music.bitchord.data.backup.DriveBackup.init(this)
         // Initialize LastFM with saved settings if available
         initLastfm()
         // The public "apps open right now" count; see Presence.

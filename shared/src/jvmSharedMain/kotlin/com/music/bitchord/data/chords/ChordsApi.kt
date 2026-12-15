@@ -29,8 +29,12 @@ import java.util.concurrent.TimeUnit
  */
 object ChordsRepository {
 
-    /** A sheet and the tab it came from. */
-    data class Result(val sheet: ChordSheet, val tabId: Int)
+    /**
+     * A sheet, the tab it came from, and whether it is kept on disk —
+     * carried by the load so the screen never stats the disk on the main
+     * thread to answer "saved for offline?".
+     */
+    data class Result(val sheet: ChordSheet, val tabId: Int, val onDisk: Boolean = false)
 
     private const val SEARCH_BASE = "https://www.free-chords.com/api/v1/search/"
     private const val SONG_BASE = "https://www.free-chords.com/api/v1/songs/"
@@ -78,26 +82,24 @@ object ChordsRepository {
         if (!forceRefresh) {
             cache[videoId]?.let { return it }
             if (videoId in misses) return null
-            readDisk(videoId)?.let {
-                cache[videoId] = it
-                return it
-            }
         }
-        val found = withContext(Dispatchers.IO) { lookup(title, artist) }
+        // The disk read, the network lookup and the disk write all run on
+        // IO: the caller is a composition effect on the main thread, and
+        // reading, decoding and re-parsing a sheet there hitched the very
+        // screen the reader had just opened.
+        val found = withContext(Dispatchers.IO) {
+            if (!forceRefresh) readDisk(videoId)?.let { return@withContext it }
+            val lookup = lookup(title, artist) ?: return@withContext null
+            val written = writeDisk(videoId, lookup.result, lookup.content)
+            lookup.result.copy(onDisk = written)
+        }
         if (found != null) {
             misses.remove(videoId)
-            cache[videoId] = found.result
-            writeDisk(videoId, found.result, found.content)
+            cache[videoId] = found
         } else {
             misses.add(videoId)
         }
-        return found?.result
-    }
-
-    /** True when this track's sheet is kept on disk and opens without internet. */
-    fun isCachedOnDisk(videoId: String): Boolean {
-        val dir = diskCacheDir ?: return false
-        return File(dir, diskName(videoId)).exists()
+        return found
     }
 
     /** A sheet kept on disk, keyed by video id. Null when there is none or it does not parse. */
@@ -121,13 +123,17 @@ object ChordsRepository {
         // it again here instead of trusting a stored flag.
         val capo = detectCapo(cached.content)
         val sheet = if (capo > 0) transposeSheet(parsed, capo) else parsed
-        return Result(sheet = sheet, tabId = cached.tabId)
+        return Result(sheet = sheet, tabId = cached.tabId, onDisk = true)
     }
 
-    /** Keeps a fetched sheet on disk for the next visit without internet. Failures are silent. */
-    private fun writeDisk(videoId: String, result: Result, content: String) {
-        val dir = diskCacheDir ?: return
-        runCatching {
+    /**
+     * Keeps a fetched sheet on disk for the next visit without internet.
+     * True when it landed; failures are silent and simply mean the sheet
+     * is not saved for offline.
+     */
+    private fun writeDisk(videoId: String, result: Result, content: String): Boolean {
+        val dir = diskCacheDir ?: return false
+        return runCatching {
             dir.mkdirs()
             File(dir, diskName(videoId)).writeText(
                 json.encodeToString(
@@ -140,7 +146,8 @@ object ChordsRepository {
                     ),
                 ),
             )
-        }
+            true
+        }.getOrDefault(false)
     }
 
     private fun diskName(videoId: String): String =
