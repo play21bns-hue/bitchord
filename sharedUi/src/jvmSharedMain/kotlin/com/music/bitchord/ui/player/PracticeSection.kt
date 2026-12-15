@@ -252,6 +252,7 @@ internal fun PracticeSection(
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
     showHeader: Boolean = true,
+    stemsHost: StemsHost? = null,
 ) {
     var retryNonce by remember { mutableIntStateOf(0) }
     var sheetState by remember(trackKey) {
@@ -279,14 +280,26 @@ internal fun PracticeSection(
         if (sheet == null) emptyList()
         else matchSheetTimes(sheet.lines, lyrics)
     }
+    // The stems, when a set is loaded and is where the reader is: the
+    // follow then reads the stems' position instead of the song
+    // player's, and the timeline is bounded by the stems' length.
+    // Collected as one boolean that changes rarely — the block below
+    // collects the full state itself, so a volume drag never
+    // recomposes this section.
+    val stemsInactive = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
+    val stemsActive by (stemsHost?.active ?: stemsInactive)
+        .collectAsStateWithLifecycle()
+    val stemsDurationMs = if (stemsActive) stemsHost?.durationMs() ?: 0L else 0L
+    val effectiveDurationMs = if (stemsDurationMs > 0L) stemsDurationMs else durationMs
+
     // When each line and each chord sounds: matched lines anchor the
     // timeline, the lines between them share the tail after the singing,
     // and a line's chords spread across its sung window by their column
     // in the sheet — so the follow moves inside a line, walks through
     // interludes, and lights the intro before the first lyric.
-    val timeline = remember(sheet, followTimes, durationMs) {
+    val timeline = remember(sheet, followTimes, effectiveDurationMs) {
         if (sheet == null) null
-        else followTimeline(sheet, followTimes, durationMs)
+        else followTimeline(sheet, followTimes, effectiveDurationMs)
     }
     val chordTimes = timeline?.chordTimes ?: emptyList()
     val lineStarts = timeline?.lineStarts ?: emptyList()
@@ -315,16 +328,26 @@ internal fun PracticeSection(
     val practiceClock = remember(trackKey) {
         LyricClock(Snapshot.withoutReadObservation { playhead?.positionMs } ?: 0L)
     }
-    val positionNowMs: () -> Long? = remember(practiceClock, playhead, isPlaying) {
-        {
-            playhead?.let { ph ->
-                practiceClock.frame(
-                    System.nanoTime() / 1_000_000.0,
-                    ph.reading(isPlaying),
-                )
+    val positionNowMs: () -> Long? =
+        remember(practiceClock, playhead, isPlaying, stemsHost, stemsActive) {
+            {
+                val stems = stemsHost
+                if (stems != null && stemsActive && (stems.isPlaying() || !isPlaying)) {
+                    // The stems are sounding (or paused partway with
+                    // the song player quiet): the marked chord is the
+                    // one in the stems, at the stems' own position —
+                    // exact, no steering engine needed.
+                    stems.positionMs()
+                } else {
+                    playhead?.let { ph ->
+                        practiceClock.frame(
+                            System.nanoTime() / 1_000_000.0,
+                            ph.reading(isPlaying),
+                        )
+                    }
+                }
             }
         }
-    }
     val followSnapshot = rememberFollowSnapshot(
         sheet, chordTimes, followAvailable, positionNowMs, sequence, flatChords,
     )
@@ -363,19 +386,27 @@ internal fun PracticeSection(
     // Practice mode's state and its two loops: the speed follows the
     // section, the loop jumps the playhead back at the section's end.
     var practiceState by remember(trackKey) { mutableStateOf(PracticeState()) }
-    val sections = remember(sheet, followTimes, durationMs) {
+    val sections = remember(sheet, followTimes, effectiveDurationMs) {
         if (sheet == null) emptyList()
-        else practiceSections(sheet.lines, followTimes, durationMs)
+        else practiceSections(sheet.lines, followTimes, effectiveDurationMs)
     }
     LaunchedEffect(practiceState.rate, practiceState.section) {
         onPracticeRate?.invoke(
             if (practiceState.section != null) practiceState.rate.factor else 1f,
         )
     }
-    LaunchedEffect(practiceState, playhead) {
+    LaunchedEffect(practiceState, playhead, stemsHost, stemsActive) {
         while (practiceState.loop && practiceState.section != null) {
-            val target = playhead?.let { loopBackTarget(practiceState, it.positionMs) }
-            if (target != null) onSeekToMs?.invoke(target)
+            // The loop pulls back whichever source is sounding: the
+            // stems when they are active, the song player otherwise.
+            val stems = stemsHost
+            if (stems != null && stemsActive) {
+                loopBackTarget(practiceState, stems.positionMs())
+                    ?.also { stems.seekToMs(it) }
+            } else {
+                playhead?.let { loopBackTarget(practiceState, it.positionMs) }
+                    ?.also { onSeekToMs?.invoke(it) }
+            }
             delay(250L)
         }
     }
@@ -692,13 +723,25 @@ internal fun PracticeSection(
             }
             toneItems(toneRecipe)
 
-            // Repeat one section, slow it down, loop it.
+            // Repeat one section, slow it down, loop it. Picking a
+            // section seeks whichever source is sounding.
             practiceModeItems(
                 sections = sections,
                 state = practiceState,
                 onStateChange = { practiceState = it },
-                onSeekToMs = onSeekToMs,
+                onSeekToMs = { target ->
+                    val stems = stemsHost
+                    if (stems != null && stemsActive) stems.seekToMs(target)
+                    else onSeekToMs?.invoke(target)
+                },
             )
+
+            // The separated stems: a volume per instrument, so the
+            // guitar comes down and the reader plays over the rest.
+            // The follow above reads their position while they sound.
+            if (stemsHost != null) {
+                stemsItems(stemsHost)
+            }
 
             // Scales for soloing over this song, in the song's own key.
             item(key = "scales") {

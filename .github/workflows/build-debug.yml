@@ -49,7 +49,7 @@ jobs:
     # The chord follow's timing maths, gated: a regression there is the
     # marked chord landing on the wrong beat, which no build error shows.
     - name: Chord tests
-      run: ./gradlew :shared:jvmTest --tests "com.music.bitchord.data.chords.*" --console=plain
+      run: ./gradlew :shared:jvmTest --tests "com.music.bitchord.data.chords.*" --tests "com.music.bitchord.data.stems.*" --console=plain
 
     - name: Build Dev Optimized APK
       run: ./gradlew assembleDevOptimized --stacktrace

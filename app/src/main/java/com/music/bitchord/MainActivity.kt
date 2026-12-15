@@ -205,6 +205,7 @@ import com.music.bitchord.ui.screens.SpotifyCanvasAuthScreen
 import com.music.bitchord.ui.screens.SpotifyLibraryScreen
 import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.audio.StemsPlayer
 import com.music.bitchord.audio.TunerController
 import com.music.bitchord.playback.LinkRequest
 import com.music.bitchord.playback.MusicLink
@@ -2291,6 +2292,26 @@ private fun BitChordApp(
             }
         }
     }
+    // The practice section's stems player: the separated tracks with a
+    // volume each, mixed in PCM so they cannot drift. It loads nothing
+    // until the block first shows; the pickers live here because the
+    // activity-result launchers do, and starting the stems pauses the
+    // song — two audios at once help nobody practise.
+    val stemsPlayer = remember { StemsPlayer(context) }
+    val stemsFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> uri?.let { stemsPlayer.onFolderPicked(it) } }
+    val stemsFilesPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> stemsPlayer.onFilesPicked(uris) }
+    val controllerNow = androidx.compose.runtime.rememberUpdatedState(controller)
+    LaunchedEffect(stemsPlayer) {
+        stemsPlayer.folderPicker = { stemsFolderPicker.launch(null) }
+        stemsPlayer.filesPicker = {
+            stemsFilesPicker.launch(arrayOf("audio/*"))
+        }
+        stemsPlayer.onPlaybackStarted = { controllerNow.value?.pause() }
+    }
     // Opening the sheet re-reads the permission and starts listening when
     // it is already granted; a first open asks from the sheet's own button.
     // Note: RECORD_AUDIO is not in the manifest yet (see the tuner report) —
@@ -2763,6 +2784,7 @@ private fun BitChordApp(
                 playRadio(song, QueueSource(searchLabel, PlaybackSourceType.SEARCH))
             },
             practiceMicHost = practiceMicHost,
+            stemsHost = stemsPlayer,
             onSeekFraction = { fraction ->
                 controller?.let { player ->
                     // Read at the moment of the seek, not from the

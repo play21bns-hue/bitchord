@@ -947,6 +947,8 @@ fun NowPlayingScreen(
     onPlayPracticeSong: ((Song) -> Unit)? = null,
     /** The microphone for the practice section's singer and recorder; null hides them. */
     practiceMicHost: PracticeMicHost? = null,
+    /** The separated-stems player for practice; null hides the block. */
+    stemsHost: StemsHost? = null,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: () -> Unit,
@@ -2048,6 +2050,7 @@ fun NowPlayingScreen(
                     onOpenMetronome = onOpenMetronome,
                     onSearchSongs = onSearchPracticeSongs,
                     onPlaySong = onPlayPracticeSong,
+                    stemsHost = stemsHost,
                     onClose = { onPracticeOpenChange(false) },
                     modifier = Modifier.fillMaxSize(),
                 )

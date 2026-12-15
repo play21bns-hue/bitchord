@@ -90,6 +90,7 @@ internal fun PracticeScreen(
     onOpenMetronome: (() -> Unit)? = null,
     onSearchSongs: (suspend (String) -> List<Song>)? = null,
     onPlaySong: ((Song) -> Unit)? = null,
+    stemsHost: StemsHost? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -168,6 +169,7 @@ internal fun PracticeScreen(
                 modifier = Modifier.weight(1f),
                 isPlaying = isPlaying,
                 showHeader = false,
+                stemsHost = stemsHost,
             )
         }
     }
