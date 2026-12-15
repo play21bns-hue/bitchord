@@ -53,7 +53,7 @@ import com.music.bitchord.data.chords.SetlistSong
 import com.music.bitchord.data.chords.SheetLine
 import com.music.bitchord.data.chords.activeChordIndex
 import com.music.bitchord.data.chords.activeSheetIndex
-import com.music.bitchord.data.chords.chordFollowTimes
+import com.music.bitchord.data.chords.followTimeline
 import com.music.bitchord.data.chords.findChordDiagram
 import com.music.bitchord.data.chords.findToneRecipe
 import com.music.bitchord.data.chords.fingeringFromSheet
@@ -181,7 +181,7 @@ private sealed interface PracticeSheetState {
     data object Loading : PracticeSheetState
     data object NotFound : PracticeSheetState
     data object Error : PracticeSheetState
-    data class Loaded(val sheet: ChordSheet) : PracticeSheetState
+    data class Loaded(val sheet: ChordSheet, val onDisk: Boolean) : PracticeSheetState
 }
 
 /** One chord of the progression, and where it first sounds in the flat chord list. */
@@ -198,6 +198,14 @@ private data class FollowSnapshot(
 /** Pixels the sheet moves per tick at 1x speed; a tick is [AUTOSCROLL_TICK_MS]. */
 private const val AUTOSCROLL_TICK_MS = 50L
 private const val AUTOSCROLL_PX_PER_TICK = 2f
+
+/**
+ * How often the follow asks where the song is. A poll is a steering-engine
+ * reading and a short walk over the chord times — cheap enough at twenty
+ * a second, and the marked chord then changes within a twentieth of a
+ * second of where it sounds instead of a tenth.
+ */
+private const val FOLLOW_POLL_MS = 50L
 
 /**
  * The practice section: every practice tool for the song now playing, in
@@ -220,7 +228,7 @@ private const val AUTOSCROLL_PX_PER_TICK = 2f
  * over each other, and three scrollers fought for the same drag. With
  * one list there is nothing to fight and nothing to land wrong.
  *
- * Performance: the playhead is polled every 100 ms, but the ticking state
+ * Performance: the playhead is polled every [FOLLOW_POLL_MS], but the ticking state
  * lives in [rememberFollowSnapshot] and is only read inside the two small
  * blocks that need it (the sequence highlight and the singer). The rest
  * of the section — the fretboard above all — never recomposes on a tick.
@@ -258,7 +266,7 @@ internal fun PracticeSection(
                 artist = artist,
                 forceRefresh = retryNonce > 0,
             )
-            if (found != null) PracticeSheetState.Loaded(found.sheet)
+            if (found != null) PracticeSheetState.Loaded(found.sheet, found.onDisk)
             else PracticeSheetState.NotFound
         } catch (e: CancellationException) {
             throw e
@@ -271,15 +279,20 @@ internal fun PracticeSection(
         if (sheet == null) emptyList()
         else matchSheetTimes(sheet.lines, lyrics)
     }
-    // When each chord sounds, not just each line: the chords of a timed
-    // line are spread across its window by their column in the sheet, so
-    // the follow moves inside the line instead of holding the line's
-    // first chord until the next line starts.
-    val chordTimes = remember(sheet, followTimes, durationMs) {
-        if (sheet == null) emptyList()
-        else chordFollowTimes(sheet, followTimes, durationMs)
+    // When each line and each chord sounds: matched lines anchor the
+    // timeline, the lines between them share the tail after the singing,
+    // and a line's chords spread across its sung window by their column
+    // in the sheet — so the follow moves inside a line, walks through
+    // interludes, and lights the intro before the first lyric.
+    val timeline = remember(sheet, followTimes, durationMs) {
+        if (sheet == null) null
+        else followTimeline(sheet, followTimes, durationMs)
     }
-    val followAvailable = chordTimes.any { it != null }
+    val chordTimes = timeline?.chordTimes ?: emptyList()
+    val lineStarts = timeline?.lineStarts ?: emptyList()
+    // Follow exists only when a line actually matched the synced lyrics;
+    // interpolated times alone would be the sheet guessing at itself.
+    val followAvailable = followTimes.any { it != null }
 
     // The full progression, consecutive repeats collapsed, computed once
     // per sheet — it never changes while the song plays. The flat chord
@@ -293,8 +306,8 @@ internal fun PracticeSection(
     // The song position for the follow polls, computed when a poll
     // asks — not on a frame loop. The lyrics panel runs a frame clock
     // because it draws a sweep every frame; practice only reads the
-    // position ten times a second, and a withFrameNanos loop asking
-    // for frames forever to feed a 100 ms poll kept the phone
+    // position twenty times a second, and a withFrameNanos loop asking
+    // for frames forever to feed a 50 ms poll kept the phone
     // rendering while nothing on screen moved. The same steering
     // engine answers at poll time: readings still steer, the rate is
     // still learned, seeks still land — the chords stay where they
@@ -342,9 +355,9 @@ internal fun PracticeSection(
         } ?: keyFromFirstChord(firstChord)?.let { it.first to it.second }
             ?: (0 to ScaleType.PENTATONIC_MINOR)
     }
-    val offlineSaved = remember(sheetState, trackKey) {
-        sheet != null && ChordsRepository.isCachedOnDisk(trackKey)
-    }
+    // Carried by the load itself: asking the disk here was a stat on the
+    // main thread every time practice opened.
+    val offlineSaved = (sheetState as? PracticeSheetState.Loaded)?.onDisk == true
     val toneRecipe = remember(trackKey, title, artist) { findToneRecipe(artist, title) }
 
     // Practice mode's state and its two loops: the speed follows the
@@ -411,10 +424,10 @@ internal fun PracticeSection(
     }
     // The line being sung, sampled on the lyrics' frame clock: the
     // highlight moves where the vocal is, not half a second behind it.
-    LaunchedEffect(follow, followTimes, positionNowMs) {
+    LaunchedEffect(follow, lineStarts, positionNowMs) {
         while (follow) {
-            activeLineIndex = positionNowMs()?.let { activeSheetIndex(followTimes, it) }
-            delay(100L)
+            activeLineIndex = positionNowMs()?.let { activeSheetIndex(lineStarts, it) }
+            delay(FOLLOW_POLL_MS)
         }
     }
     // The page lowers itself to the line being sung, the line landing a
@@ -968,7 +981,7 @@ private fun chordSequence(sheet: ChordSheet?): List<SequenceChord> {
 }
 
 /**
- * The live follow, polled every 100 ms. The position comes from the
+ * The live follow, polled every [FOLLOW_POLL_MS]. The position comes from the
  * steering engine at poll time (see [LyricClock]), so the chord
  * changes where it sounds without a frame loop running. The state is
  * created and written here, and only ever read inside the blocks that
@@ -992,7 +1005,7 @@ private fun rememberFollowSnapshot(
         while (followAvailable) {
             snapshot.value =
                 computeFollowSnapshot(sheet, chordTimes, positionNowMs(), sequence, flatChords)
-            delay(100L)
+            delay(FOLLOW_POLL_MS)
         }
     }
     return snapshot
