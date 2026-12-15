@@ -94,3 +94,10 @@
 -dontwarn org.conscrypt.**
 -dontwarn com.android.org.conscrypt.**
 -dontwarn io.github.muntashirakon.adb.**
+
+# ---- Named in the manifest as a string ---------------------------------------
+# The Cast framework instantiates this from the OPTIONS_PROVIDER_CLASS_NAME
+# meta-data value, so nothing in code references it and R8 would drop it as
+# unused — manifest components get keep rules from aapt, meta-data class
+# names do not.
+-keep class com.music.bitchord.playback.cast.CastOptionsProvider { *; }

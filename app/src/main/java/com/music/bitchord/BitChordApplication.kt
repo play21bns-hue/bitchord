@@ -137,11 +137,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // all — it is the fix for canvas clips re-fetching the same few
             // seconds of video from the network on every loop.
             CanvasCache.init(this)
-            // Its own preferences file and a schedule to keep in step; the
-            // settings flow already has a default for anything that reads
-            // it before this lands, and the join below still puts the load
-            // ahead of anything that could run a scheduled backup.
-            com.music.bitchord.data.backup.DriveBackup.init(this)
+            // DriveBackup is deliberately NOT opened here, tempting as its
+            // preferences read is to move: its init registers a
+            // ProcessLifecycleOwner observer, and AndroidX refuses
+            // addObserver off the main thread — moving it to this thread
+            // crashed every launch at startup. It opens on the main thread
+            // below, beside PlaylistSync, which has the same constraint.
         }
         // Migration-safe: an old single cookie becomes the first encrypted
         // session, while newer installs restore the profile the listener chose.
@@ -226,6 +227,11 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // what lets it read a record that is already loaded rather than racing
         // the decode. It also reads a setting, so it follows [AppSettings.init].
         PlaylistSync.init(this)
+        // On the main thread for the same reason as PlaylistSync above: init
+        // registers a ProcessLifecycleOwner observer. Before anything could
+        // run a scheduled backup: its worker reads the account and the
+        // schedule this loads.
+        com.music.bitchord.data.backup.DriveBackup.init(this)
         // Initialize LastFM with saved settings if available
         initLastfm()
         // The public "apps open right now" count; see Presence.

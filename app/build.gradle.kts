@@ -218,16 +218,29 @@ android {
             matchingFallbacks += listOf("release")
         }
         /*
-         * The build that actually goes on the phone from CI: the release
-         * runtime — R8, shrunk resources, not debuggable, baseline profile
-         * applied — under the dev package and the debug key, so it replaces
-         * the dev app instead of sitting beside it like `benchmark` does.
-         * The debug build it replaces was interpreted and verified at
-         * runtime; on a mid-range phone that read as the whole app lagging,
-         * starting above all. `./gradlew assembleDevOptimized`.
+         * The build that actually goes on the phone from CI: not debuggable,
+         * baseline profile applied, under the dev package and the debug key,
+         * so it replaces the dev app instead of sitting beside it like
+         * `benchmark` does. The debug build it replaces was interpreted and
+         * verified at runtime; on a mid-range phone that read as the whole
+         * app lagging, starting above all — and that is fixed by the
+         * non-debuggable runtime and install-time AOT, not by shrinking.
+         *
+         * Shrinking stays OFF here, deliberately. The first minified build
+         * sent to a real phone crashed on launch (the cause turned out to be
+         * a startup threading bug, not R8, but that also means no shrunk
+         * build has ever been seen running on the device this goes to).
+         * Until a known-good optimized build is confirmed opening there,
+         * this trades APK size for certainty: the code that runs is the
+         * code the debug builds already proved, only compiled ahead of
+         * time. Re-enable minify/shrink — with the keep rules in
+         * proguard-rules.pro — as its own step once this one is confirmed.
+         * `./gradlew assembleDevOptimized`.
          */
         create("optimized") {
             initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
